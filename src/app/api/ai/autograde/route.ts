@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { aiGradeSubmission } from "@/lib/ai-engine";
+import {
+  getAllLmsState,
+  getCourseById,
+  getSubmissionById,
+  saveSubmissionAiDraft,
+} from "@/lib/db";
+
+export async function POST(req: Request) {
+  const { submissionId } = (await req.json()) as { submissionId: string };
+  const sub = getSubmissionById(submissionId);
+  if (!sub) {
+    return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+  }
+
+  const course = getCourseById(sub.courseId);
+  const lesson = course?.modules
+    .flatMap((m) => m.lessons)
+    .find((l) => l.id === sub.lessonId);
+  if (!lesson) {
+    return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
+  }
+
+  const result = await aiGradeSubmission(lesson, sub.content);
+  saveSubmissionAiDraft(
+    sub.id,
+    result.suggestedScore,
+    result.feedback,
+    result.rubricBreakdown
+  );
+
+  return NextResponse.json({
+    result,
+    state: getAllLmsState(),
+  });
+}

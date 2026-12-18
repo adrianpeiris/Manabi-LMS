@@ -1,0 +1,36 @@
+import { NextResponse } from "next/server";
+import { explainConfusedParagraph } from "@/lib/ai-engine";
+import { getAllLmsState, logConfusionSignal } from "@/lib/db";
+
+export async function POST(req: Request) {
+  const {
+    courseId,
+    lessonId,
+    lessonTitle,
+    sectionId,
+    sectionHeading,
+    sectionBody,
+    lens,
+  } = (await req.json()) as {
+    courseId: string;
+    lessonId: string;
+    lessonTitle: string;
+    sectionId: string;
+    sectionHeading: string;
+    sectionBody: string;
+    lens: string;
+  };
+
+  logConfusionSignal(courseId, lessonId, lessonTitle, sectionId, sectionHeading);
+  const result = await explainConfusedParagraph(
+    lessonTitle,
+    sectionHeading,
+    sectionBody,
+    lens || "Everyday Real-World Analogy"
+  );
+
+  return NextResponse.json({
+    result,
+    state: getAllLmsState(),
+  });
+}
