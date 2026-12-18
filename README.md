@@ -1,51 +1,88 @@
 # Manabi LMS
 
-**An AI-assisted learning management system prototype** for courses, lessons, assessment, and instructor workflows.
+<div align="center">
 
-Manabi (学び, “learning”) brings student learning tools and instructor course management into one workspace. It combines a seeded academic demo with AI-assisted feedback and a local SQLite database.
+**An AI-assisted learning management system prototype for modern, adaptive education.**
 
-## What’s inside
+[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
 
-- **Student workspace** — course catalog, enrollments, lesson player, progress, grades, deadlines, announcements, and discussions.
-- **Instructor studio** — submission grading, class roster and confusion signals, course generation, lesson authoring, and announcements.
-- **Learning content** — courses organized into modules and reading, quiz, assignment, and oral-defense lessons.
-- **AI assistance** — AI course generation, discussion support, assignment feedback, oral checks, and paragraph explanations, with local fallback behavior when Gemini is not configured.
-- **Activity views** — sample login history and lesson activity on the student dashboard, alongside lesson completion and submission progress.
+*Manabi* (学び) means **learning**. This prototype brings courses, assessments, progress tracking, AI assistance, and instructor tools into one focused workspace.
+
+</div>
+
+## Features
+
+### Student workspace
+
+- Browse the course catalog and manage enrollments
+- Follow lessons through a structured course player
+- Track progress, grades, deadlines, and announcements
+- Join course discussions
+- View recent learning activity and login history
+
+### Instructor studio
+
+- Review submissions and grade student work
+- View the class roster and confusion signals
+- Generate courses with AI assistance
+- Create and organize lessons
+- Publish course announcements
+
+### Learning experiences
+
+- Reading lessons
+- Quizzes
+- Assignments
+- Oral-defense activities
+- AI-generated explanations, feedback, and discussion support
 
 ## Technology stack
 
 | Area | Technology |
 | --- | --- |
-| Web framework and routing | Next.js 15 App Router |
-| UI | React 19, TypeScript, Tailwind CSS 4 |
+| Framework | Next.js 15 App Router |
+| Interface | React 19 and TypeScript |
+| Styling | Tailwind CSS 4 |
 | Icons | Lucide React |
-| Database | SQLite via Node.js `node:sqlite` |
-| Generative AI | Google Gemini via `@google/genai` |
+| Database | SQLite through Node.js `node:sqlite` |
+| AI | Google Gemini through `@google/genai` |
 
-## Run locally
+## Getting started
 
 ### Requirements
 
 - Node.js 22 or newer
 - npm
 
-### Setup
+### Installation
 
 ```bash
+git clone https://github.com/adrianpeiris/Manabi-LMS.git
+cd Manabi-LMS
 npm install
+```
+
+### Environment configuration
+
+Copy the example environment file:
+
+```bash
 Copy-Item .env.example .env.local
 ```
 
-Add a Gemini API key to `.env.local` if you want to enable live Gemini responses:
+To enable live Gemini responses, add:
 
 ```dotenv
 GEMINI_API_KEY=your_api_key
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
-The app can also run without an API key using its local AI fallback. Alternatively, configure the key from the application settings.
+The application also works without a Gemini API key by using its built-in local fallback behavior.
 
-Start the development server:
+### Run locally
 
 ```bash
 npm run dev
@@ -53,51 +90,55 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Build for production:
+### Production build
 
 ```bash
 npm run build
 npm run start
 ```
 
-The SQLite database is created as `manabi.db` in the project directory on first run. Database files and local environment files are excluded by `.gitignore`.
+## Database
 
-## Current progress
+On first run, Manabi creates `manabi.db` in the project directory. SQLite database files and local environment files are excluded by `.gitignore`.
 
-Manabi is an actively developed **prototype**. The main student and instructor workflows are in place, and the production build currently succeeds.
+The seeded demo database includes sample courses, users, progress, login activity, and lesson activity.
 
-Recently added:
-
-- Dashboard panels for recent lesson activity and recent logins.
-- SQLite tables and example records for login events and lesson activity.
-- Migration-time seeding so existing databases receive the example activity data.
-- A successful production build check after these changes.
-
-**Important:** login and lesson-activity rows are currently sample data. They are displayed from SQLite, but end-to-end authentication, session tracking, and automatic recording of every lesson event are not implemented yet. The role switcher is a demo UI, not an access-control boundary.
-
-## Project layout
+## Project structure
 
 ```text
 src/
   app/
-    api/                 Next.js route handlers for LMS and AI actions
-    globals.css          Global styles
-    layout.tsx           App metadata and root layout
+    api/                 API routes for LMS and AI actions
+    globals.css          Global application styles
+    layout.tsx           Application metadata and layout
     page.tsx             LMS entry point
   components/            Student, instructor, course, and settings UI
   lib/
     ai-engine.ts         Gemini integration and local fallbacks
     db.ts                SQLite persistence
-    seed-data.ts         Demo courses, users, and activity
-    types.ts             Shared TypeScript data types
+    seed-data.ts         Demo data and migrations
+    types.ts             Shared TypeScript types
 ```
-
-## Safety and deployment notes
-
-- Treat this as a demo until authentication, authorization, input validation, and production database operations are implemented and reviewed.
-- Do not commit `.env.local`, API keys, or the local SQLite database.
-- The bundled seed data is fictional demo content; do not use it as real learner records.
 
 ## Development status
 
-This repository is a work in progress. Features and data models may change as the prototype is developed.
+Manabi is an actively developed prototype. The primary student and instructor workflows are implemented, and the production build currently succeeds.
+
+> [!IMPORTANT]
+> This project is a demonstration and not production-ready authentication or authorization. The role switcher is a UI prototype, while login and lesson-activity records are currently sample data. Add a real identity provider, access-control boundary, input validation, and production database operations before using real learner records.
+
+## Safety and deployment
+
+- Do not commit `.env.local`, API keys, or SQLite database files.
+- Treat all bundled users and educational records as fictional demo data.
+- Review authentication, authorization, privacy, and data retention before deployment.
+- Configure a secure hosted database and environment variables for production use.
+
+## Contributing
+
+Contributions, issue reports, and feature ideas are welcome. Before submitting a change:
+
+1. Create a focused branch.
+2. Run `npm run build`.
+3. Test the affected student and instructor workflows.
+4. Open a pull request with a clear summary and screenshots where helpful.
