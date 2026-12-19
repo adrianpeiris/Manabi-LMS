@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/api-auth";
 import { evaluateOralDefense } from "@/lib/ai-engine";
 import {
   getAllLmsState,
@@ -6,9 +7,10 @@ import {
   markLessonProgress,
   upsertSubmission,
 } from "@/lib/db";
-import { ACTIVE_STUDENT } from "@/lib/seed-data";
 
 export async function POST(req: Request) {
+  const auth = requireApiUser(req, ["student"]);
+  if (auth.response) return auth.response;
   const { courseId, lessonId, responseText } = (await req.json()) as {
     courseId: string;
     lessonId: string;
@@ -32,8 +34,8 @@ export async function POST(req: Request) {
     courseId,
     lessonId,
     lessonTitle: lesson.title,
-    studentId: ACTIVE_STUDENT.id,
-    studentName: ACTIVE_STUDENT.name,
+    studentId: auth.user.id,
+    studentName: auth.user.name,
     type: "oral_defense",
     content: responseText,
     submittedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -44,11 +46,11 @@ export async function POST(req: Request) {
   });
 
   if (result.passed) {
-    markLessonProgress(courseId, lessonId, true);
+    markLessonProgress(courseId, lessonId, true, auth.user);
   }
 
   return NextResponse.json({
     result,
-    state: getAllLmsState(),
+    state: getAllLmsState(auth.user),
   });
 }

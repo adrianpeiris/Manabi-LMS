@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/api-auth";
 import { generateFullCourse } from "@/lib/ai-engine";
-import { getAllLmsState, saveCourse, toggleEnrollment } from "@/lib/db";
+import { getAllLmsState, saveCourse } from "@/lib/db";
 
 export async function POST(req: Request) {
+  const auth = requireApiUser(req, ["instructor"]);
+  if (auth.response) return auth.response;
   const { title, category, level, syllabusNotes } = (await req.json()) as {
     title: string;
     category: string;
@@ -22,11 +25,10 @@ export async function POST(req: Request) {
   );
 
   saveCourse(course);
-  toggleEnrollment(course.id, true);
 
   return NextResponse.json({
     course,
     engine,
-    state: getAllLmsState(),
+    state: getAllLmsState(auth.user),
   });
 }

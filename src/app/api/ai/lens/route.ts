@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/api-auth";
 import { explainConfusedParagraph } from "@/lib/ai-engine";
 import { getAllLmsState, logConfusionSignal } from "@/lib/db";
 
 export async function POST(req: Request) {
+  const auth = requireApiUser(req, ["student", "instructor"]);
+  if (auth.response) return auth.response;
   const {
     courseId,
     lessonId,
@@ -31,6 +34,6 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     result,
-    state: getAllLmsState(),
+    state: getAllLmsState(auth.user),
   });
 }

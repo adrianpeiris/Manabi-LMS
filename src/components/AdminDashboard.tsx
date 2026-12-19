@@ -1,0 +1,343 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  GraduationCap,
+  LogOut,
+  Plus,
+  ShieldCheck,
+  UserRound,
+  Users,
+} from "lucide-react";
+import type { AuthUser, ManagedUser } from "@/lib/types";
+
+async function readError(response: Response) {
+  const body = (await response.json()) as { error?: string };
+  return body.error ?? "The request could not be completed.";
+}
+
+export default function AdminDashboard({
+  user,
+  onSignOut,
+}: {
+  user: AuthUser;
+  onSignOut: () => void;
+}) {
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function loadUsers() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/users", { cache: "no-store" });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { users: ManagedUser[] };
+      setUsers(data.users);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load accounts.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadUsers();
+  }, []);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    const formData = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formData.get("name"),
+          email: formData.get("email"),
+          role: formData.get("role"),
+          department: formData.get("department"),
+          password: formData.get("password"),
+        }),
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { users: ManagedUser[] };
+      setUsers(data.users);
+      setNotice("Account created. Share the temporary password securely.");
+      form.reset();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to create account.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateUser(
+    id: string,
+    update: { role?: "student" | "instructor"; active?: boolean }
+  ) {
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...update }),
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { users: ManagedUser[] };
+      setUsers(data.users);
+      setNotice("Account updated.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update account.");
+    }
+  }
+
+  const activeUsers = users.filter((account) => account.active).length;
+  const instructors = users.filter(
+    (account) => account.active && account.role === "instructor"
+  ).length;
+  const students = users.filter(
+    (account) => account.active && account.role === "student"
+  ).length;
+
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-bold tracking-tight">Manabi LMS</p>
+              <p className="text-xs text-slate-500">Administrator console</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-semibold">{user.name}</p>
+              <p className="text-xs text-slate-500">{user.email}</p>
+            </div>
+            <button
+              onClick={onSignOut}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-7xl space-y-8 px-5 py-8 sm:px-8">
+        <section>
+          <p className="text-sm font-semibold text-blue-700">ADMINISTRATION</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+            Accounts & access
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            Create accounts and assign student or instructor access. Only
+            administrators can change roles or deactivate accounts.
+          </p>
+        </section>
+
+        <section className="grid gap-4 sm:grid-cols-3">
+          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl bg-blue-50 p-3 text-blue-700">
+              <Users className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-2xl font-semibold">{loading ? "—" : activeUsers}</p>
+              <p className="text-sm text-slate-500">Active accounts</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl bg-indigo-50 p-3 text-indigo-700">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-2xl font-semibold">{loading ? "—" : instructors}</p>
+              <p className="text-sm text-slate-500">Instructors</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
+              <UserRound className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-2xl font-semibold">{loading ? "—" : students}</p>
+              <p className="text-sm text-slate-500">Students</p>
+            </div>
+          </div>
+        </section>
+
+        {error && (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {notice}
+          </p>
+        )}
+
+        <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h2 className="font-semibold">People</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Review account details and access status.
+              </p>
+            </div>
+            {loading ? (
+              <p className="px-5 py-8 text-sm text-slate-500">Loading accounts…</p>
+            ) : users.length === 0 ? (
+              <p className="px-5 py-8 text-sm text-slate-500">No accounts found.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {users.map((account) => (
+                  <div
+                    key={account.id}
+                    className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{account.name}</p>
+                      <p className="truncate text-xs text-slate-500">{account.email}</p>
+                      {account.department && (
+                        <p className="mt-1 truncate text-xs text-slate-400">
+                          {account.department}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {account.role === "admin" ? (
+                        <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold capitalize text-slate-700">
+                          Admin
+                        </span>
+                      ) : (
+                        <select
+                          aria-label={`Role for ${account.name}`}
+                          value={account.role}
+                          onChange={(event) =>
+                            void updateUser(account.id, {
+                              role: event.target.value as "student" | "instructor",
+                            })
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold capitalize outline-none focus:border-blue-500"
+                        >
+                          <option value="student">Student</option>
+                          <option value="instructor">Instructor</option>
+                        </select>
+                      )}
+                      <button
+                        disabled={account.role === "admin"}
+                        aria-label={`${account.active ? "Deactivate" : "Reactivate"} ${account.name}`}
+                        onClick={() =>
+                          void updateUser(account.id, { active: !account.active })
+                        }
+                        className={`rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          account.active
+                            ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        {account.active ? "Deactivate" : "Reactivate"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleCreate}
+            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+          >
+            <div>
+              <div className="flex items-center gap-2">
+                <Plus className="h-4 w-4 text-blue-700" />
+                <h2 className="font-semibold">Create account</h2>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                Assign a role based on the person’s school or faculty status.
+                Share the initial password through a secure channel.
+              </p>
+            </div>
+
+            <label className="block text-sm font-medium text-slate-700">
+              Full name
+              <input
+                name="name"
+                required
+                minLength={2}
+                maxLength={100}
+                className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Email address
+              <input
+                name="email"
+                type="email"
+                autoComplete="off"
+                required
+                maxLength={254}
+                className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Account type
+              <select
+                name="role"
+                className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500"
+              >
+                <option value="student">Student</option>
+                <option value="instructor">Instructor</option>
+              </select>
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Program or department
+              <input
+                name="department"
+                maxLength={120}
+                className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Initial password
+              <input
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={12}
+                maxLength={128}
+                className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+              />
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Use at least 12 characters.
+              </span>
+            </label>
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex h-11 w-full items-center justify-center rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+            >
+              {saving ? "Creating account…" : "Create account"}
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+  );
+}

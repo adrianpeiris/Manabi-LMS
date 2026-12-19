@@ -15,6 +15,13 @@
 
 ## Features
 
+### Sign-in and administration
+
+- Secure email/password sign-in with database-backed sessions
+- First administrator bootstrapped from local environment variables
+- Admin console for creating accounts, assigning student/instructor roles, and deactivating access
+- No public self-registration; administrators review and assign account roles
+
 ### Student workspace
 
 - Browse the course catalog and manage enrollments
@@ -82,6 +89,15 @@ GEMINI_MODEL=gemini-2.5-flash
 
 The application also works without a Gemini API key by using its built-in local fallback behavior.
 
+Set the first administrator credentials in `.env.local` before the first run:
+
+```dotenv
+MANABI_ADMIN_EMAIL=admin@example.edu
+MANABI_ADMIN_PASSWORD=replace-with-a-unique-password-of-12-or-more-characters
+```
+
+On first startup, Manabi creates the administrator account in SQLite. After that, administrators create accounts and assign student or instructor roles from the admin console. There is no public registration. Passwords are stored as salted hashes and sign-in uses an HTTP-only session cookie. The bootstrap values are only used when the database has no accounts; changing them later does not change the existing admin password.
+
 ### Run locally
 
 ```bash
@@ -99,9 +115,11 @@ npm run start
 
 ## Database
 
-On first run, Manabi creates `manabi.db` in the project directory. SQLite database files and local environment files are excluded by `.gitignore`.
+On first run, Manabi creates `manabi.db` in the project directory. Set `MANABI_DB_PATH` in `.env.local` to use a different SQLite file location. SQLite database files and local environment files are excluded by `.gitignore`.
 
-The seeded demo database includes sample courses, users, progress, login activity, and lesson activity.
+SQLite is the database integrated for this prototype. It is suitable for local development and a single application instance. A hosted multi-instance deployment should move to a managed PostgreSQL database before production.
+
+The seeded demo database includes sample courses, progress, login activity, and lesson activity. Login-event and lesson-activity rows are example data, not a record of actual authentication or every learner action.
 
 ## Project structure
 
@@ -125,12 +143,12 @@ src/
 Manabi is an actively developed prototype. The primary student and instructor workflows are implemented, and the production build currently succeeds.
 
 > [!IMPORTANT]
-> This project is a demonstration and not production-ready authentication or authorization. The role switcher is a UI prototype, while login and lesson-activity records are currently sample data. Add a real identity provider, access-control boundary, input validation, and production database operations before using real learner records.
+> This is a learning prototype, not a production-ready identity platform. Administrators create accounts and assign student or instructor access; they can also change roles or deactivate accounts. API routes enforce those roles. Before real-world deployment, add password recovery, email verification, login rate limiting, operational monitoring, and a production database/backup strategy. Keep admin bootstrap credentials private in `.env.local`.
 
 ## Safety and deployment
 
 - Do not commit `.env.local`, API keys, or SQLite database files.
-- Treat all bundled users and educational records as fictional demo data.
+- Treat bundled educational records and activity history as fictional demo data.
 - Review authentication, authorization, privacy, and data retention before deployment.
 - Configure a secure hosted database and environment variables for production use.
 

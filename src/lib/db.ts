@@ -21,16 +21,19 @@ import type {
   LoginEvent,
   RubricScore,
   Submission,
+  UserRole,
 } from "./types";
 
-const DB_PATH = path.join(process.cwd(), "manabi.db");
+const DB_PATH = process.env.MANABI_DB_PATH
+  ? path.resolve(process.env.MANABI_DB_PATH)
+  : path.join(process.cwd(), "manabi.db");
 
 declare global {
   // eslint-disable-next-line no-var
   var __manabiLmsDb: DatabaseSync | undefined;
 }
 
-function getDb(): DatabaseSync {
+export function getDb(): DatabaseSync {
   if (!global.__manabiLmsDb) {
     const db = new DatabaseSync(DB_PATH);
     db.exec(`
@@ -85,6 +88,22 @@ function getDb(): DatabaseSync {
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS user_accounts (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'student', 'instructor')),
+        department TEXT NOT NULL DEFAULT '',
+        password_salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
       );
     `);
 
@@ -194,7 +213,19 @@ function seedDatabase(db: DatabaseSync) {
   );
 }
 
-export function getAllLmsState() {
+export function getAllLmsState(
+  currentUser: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+  } = {
+    id: ACTIVE_STUDENT.id,
+    name: ACTIVE_STUDENT.name,
+    email: ACTIVE_STUDENT.email,
+    role: "student",
+  }
+) {
   const db = getDb();
   const courses = (
     db.prepare("SELECT data_json FROM courses ORDER BY sort_order ASC").all() as {
@@ -204,11 +235,19 @@ export function getAllLmsState() {
 
   const enrollments = (
     db.prepare("SELECT data_json FROM enrollments").all() as { data_json: string }[]
-  ).map((r) => JSON.parse(r.data_json) as Enrollment);
+  )
+    .map((r) => JSON.parse(r.data_json) as Enrollment)
+    .filter((enrollment) =>
+      currentUser.role === "instructor" || enrollment.studentId === currentUser.id
+    );
 
   const submissions = (
     db.prepare("SELECT data_json FROM submissions").all() as { data_json: string }[]
-  ).map((r) => JSON.parse(r.data_json) as Submission);
+  )
+    .map((r) => JSON.parse(r.data_json) as Submission)
+    .filter((submission) =>
+      currentUser.role === "instructor" || submission.studentId === currentUser.id
+    );
 
   const confusionSignals = (
     db.prepare("SELECT data_json FROM confusion_signals").all() as {
@@ -230,13 +269,21 @@ export function getAllLmsState() {
     db.prepare("SELECT data_json FROM login_events").all() as {
       data_json: string;
     }[]
-  ).map((r) => JSON.parse(r.data_json) as LoginEvent);
+  )
+    .map((r) => JSON.parse(r.data_json) as LoginEvent)
+    .filter((event) =>
+      currentUser.role === "instructor" || event.userId === currentUser.id
+    );
 
   const lessonActivities = (
     db.prepare("SELECT data_json FROM lesson_activities").all() as {
       data_json: string;
     }[]
-  ).map((r) => JSON.parse(r.data_json) as LessonActivity);
+  )
+    .map((r) => JSON.parse(r.data_json) as LessonActivity)
+    .filter((activity) =>
+      currentUser.role === "instructor" || activity.userId === currentUser.id
+    );
 
   const { apiKey, model } = getGeminiConfig();
 
@@ -249,7 +296,7 @@ export function getAllLmsState() {
     announcements,
     loginEvents,
     lessonActivities,
-    activeStudent: ACTIVE_STUDENT,
+    activeStudent: currentUser,
     aiConfigured: Boolean(apiKey),
     model,
   };
@@ -283,13 +330,17 @@ export function saveCourse(course: Course) {
   }
 }
 
-export function toggleEnrollment(courseId: string, enroll: boolean) {
+export function toggleEnrollment(
+  courseId: string,
+  enroll: boolean,
+  student: { id: string; name: string; email: string } = ACTIVE_STUDENT
+) {
   const db = getDb();
   const existing = db
     .prepare(
       "SELECT id, data_json FROM enrollments WHERE course_id = ? AND student_id = ?"
     )
-    .get(courseId, ACTIVE_STUDENT.id) as { id: string; data_json: string } | undefined;
+    .get(courseId, student.id) as { id: string; data_json: string } | undefined;
 
   if (enroll && !existing) {
     const course = getCourseById(courseId);
@@ -297,16 +348,16 @@ export function toggleEnrollment(courseId: string, enroll: boolean) {
     const newEnr: Enrollment = {
       id: `enr-${Date.now().toString(36)}`,
       courseId,
-      studentId: ACTIVE_STUDENT.id,
-      studentName: ACTIVE_STUDENT.name,
-      studentEmail: ACTIVE_STUDENT.email,
+      studentId: student.id,
+      studentName: student.name,
+      studentEmail: student.email,
       completedLessonIds: [],
       lastAccessedLessonId: firstLesson,
       enrolledAt: new Date().toISOString().slice(0, 10),
     };
     db.prepare(
       "INSERT INTO enrollments (id, course_id, student_id, data_json) VALUES (?, ?, ?, ?)"
-    ).run(newEnr.id, courseId, ACTIVE_STUDENT.id, JSON.stringify(newEnr));
+    ).run(newEnr.id, courseId, student.id, JSON.stringify(newEnr));
   } else if (!enroll && existing) {
     db.prepare("DELETE FROM enrollments WHERE id = ?").run(existing.id);
   }
@@ -315,14 +366,15 @@ export function toggleEnrollment(courseId: string, enroll: boolean) {
 export function markLessonProgress(
   courseId: string,
   lessonId: string,
-  completed: boolean
+  completed: boolean,
+  student: { id: string } = ACTIVE_STUDENT
 ) {
   const db = getDb();
   const row = db
     .prepare(
       "SELECT id, data_json FROM enrollments WHERE course_id = ? AND student_id = ?"
     )
-    .get(courseId, ACTIVE_STUDENT.id) as { id: string; data_json: string } | undefined;
+    .get(courseId, student.id) as { id: string; data_json: string } | undefined;
 
   if (!row) return;
   const enr = JSON.parse(row.data_json) as Enrollment;

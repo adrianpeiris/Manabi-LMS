@@ -9,6 +9,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Library,
+  LogOut,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -53,12 +54,18 @@ type NavView =
 
 export default function ManabiWorkspace({
   initialState,
+  initialRole,
+  onSignOut,
 }: {
   initialState: LmsStatePayload;
+  initialRole: "student" | "instructor";
+  onSignOut?: () => void;
 }) {
   const [state, setState] = useState<LmsStatePayload>(initialState);
-  const [role, setRole] = useState<UserRole>("student");
-  const [nav, setNav] = useState<NavView>("dashboard");
+  const role = initialRole;
+  const [nav, setNav] = useState<NavView>(
+    initialRole === "instructor" ? "instructor" : "dashboard"
+  );
   const [activeCourseId, setActiveCourseId] = useState<string>(
     initialState.courses[0]?.id ?? ""
   );
@@ -66,6 +73,7 @@ export default function ManabiWorkspace({
     initialState.courses[0]?.modules[0]?.lessons[0]?.id ?? ""
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const studentEnrollments = useMemo(
     () =>
@@ -102,6 +110,13 @@ export default function ManabiWorkspace({
       body: JSON.stringify(payload),
     });
     const data = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      setActionError(
+        typeof data.error === "string" ? data.error : "Unable to complete that action."
+      );
+      return data;
+    }
+    setActionError("");
     if (Array.isArray(data.courses)) {
       setState(data as unknown as LmsStatePayload);
     }
@@ -113,13 +128,13 @@ export default function ManabiWorkspace({
     setActiveCourseId(courseId);
     const firstLes = c?.modules[0]?.lessons[0]?.id ?? "";
     setActiveLessonId(lessonId || firstLes);
-    setRole("student");
     setNav("course");
   }
 
   function switchRole(nextRole: UserRole) {
-    setRole(nextRole);
-    setNav(nextRole === "instructor" ? "instructor" : "dashboard");
+    if (nextRole === role) {
+      setNav(nextRole === "instructor" ? "instructor" : "dashboard");
+    }
   }
 
   // Global deadlines for Calendar view
@@ -162,72 +177,70 @@ export default function ManabiWorkspace({
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
-          <button
-            onClick={() => {
-              setRole("student");
-              setNav("dashboard");
-            }}
-            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
-              nav === "dashboard"
-                ? "bg-blue-50 text-blue-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <LayoutDashboard className="h-4 w-4" />
-            Dashboard
-          </button>
+          {role === "student" && (
+            <button
+              onClick={() => setNav("dashboard")}
+              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
+                nav === "dashboard"
+                  ? "bg-blue-50 text-blue-700"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              Dashboard
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              setRole("student");
-              setNav("catalog");
-            }}
-            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
-              nav === "catalog"
-                ? "bg-blue-50 text-blue-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Library className="h-4 w-4" />
-            Course Catalog
-          </button>
+          {role === "student" && (
+            <button
+              onClick={() => setNav("catalog")}
+              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
+                nav === "catalog"
+                  ? "bg-blue-50 text-blue-700"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Library className="h-4 w-4" />
+              Course Catalog
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              setRole("student");
-              setNav("gradebook");
-            }}
-            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
-              nav === "gradebook"
-                ? "bg-blue-50 text-blue-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Award className="h-4 w-4" />
-            Grades & Transcript
-          </button>
+          {role === "student" && (
+            <button
+              onClick={() => setNav("gradebook")}
+              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
+                nav === "gradebook"
+                  ? "bg-blue-50 text-blue-700"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Award className="h-4 w-4" />
+              Grades & Transcript
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              setRole("student");
-              setNav("calendar");
-            }}
-            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
-              nav === "calendar"
-                ? "bg-blue-50 text-blue-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Calendar className="h-4 w-4" />
-            Calendar & Deadlines
-          </button>
+          {role === "student" && (
+            <button
+              onClick={() => setNav("calendar")}
+              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
+                nav === "calendar"
+                  ? "bg-blue-50 text-blue-700"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <Calendar className="h-4 w-4" />
+              Calendar & Deadlines
+            </button>
+          )}
 
-          <div className="pt-4 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Enrolled Courses
-          </div>
-          {state.courses
-            .filter((c) => studentEnrollments.some((e) => e.courseId === c.id))
-            .map((c) => (
+          {role === "student" && (
+            <>
+              <div className="pt-4 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Enrolled Courses
+              </div>
+              {state.courses
+                .filter((c) => studentEnrollments.some((e) => e.courseId === c.id))
+                .map((c) => (
               <button
                 key={c.id}
                 onClick={() => openCourse(c.id)}
@@ -243,28 +256,34 @@ export default function ManabiWorkspace({
                 />
                 <span className="truncate">{c.code}: {c.title}</span>
               </button>
-            ))}
+                ))}
+            </>
+          )}
 
-          <div className="pt-4 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Teaching & Admin
-          </div>
-          <button
-            onClick={() => switchRole("instructor")}
-            className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
-              nav === "instructor"
-                ? "bg-indigo-50 text-indigo-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-            Instructor Studio
-          </button>
+          {role === "instructor" && (
+            <>
+              <div className="pt-4 pb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Teaching
+              </div>
+              <button
+                onClick={() => switchRole("instructor")}
+                className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  nav === "instructor"
+                    ? "bg-indigo-50 text-indigo-700"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Instructor Studio
+              </button>
+            </>
+          )}
         </nav>
 
         <div className="p-3 border-t border-slate-200 text-[11px] text-slate-500">
           Signed in as{" "}
           <span className="font-semibold text-slate-800">
-            {role === "instructor" ? "Dr. Elena Vance" : state.activeStudent.name}
+            {state.activeStudent.name}
           </span>
         </div>
       </aside>
@@ -286,30 +305,13 @@ export default function ManabiWorkspace({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {/* Role Switcher */}
-            <div className="flex items-center rounded-lg bg-slate-100 p-0.5 text-xs">
-              <button
-                onClick={() => switchRole("student")}
-                className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
-                  role === "student"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600"
-                }`}
-              >
+            <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold capitalize text-slate-700">
+              {role === "student" ? (
                 <UserCheck className="h-3.5 w-3.5" />
-                Student
-              </button>
-              <button
-                onClick={() => switchRole("instructor")}
-                className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold cursor-pointer ${
-                  role === "instructor"
-                    ? "bg-indigo-600 text-white shadow-xs"
-                    : "text-slate-600"
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Instructor
-              </button>
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+              )}
+              {role}
             </div>
 
             <button
@@ -323,8 +325,26 @@ export default function ManabiWorkspace({
               />
               {state.aiConfigured ? "GEMINI LIVE" : "LOCAL AI"}
             </button>
+            {onSignOut && (
+              <button
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out
+              </button>
+            )}
           </div>
         </header>
+
+        {actionError && (
+          <p
+            role="alert"
+            className="mx-5 mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:mx-7"
+          >
+            {actionError}
+          </p>
+        )}
 
         <main className="flex-1 p-5 sm:p-7 max-w-7xl w-full mx-auto">
           {nav === "dashboard" && (

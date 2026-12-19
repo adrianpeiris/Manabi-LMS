@@ -1,13 +1,25 @@
-export type UserRole = "student" | "instructor";
+export type UserRole = "student" | "instructor" | "admin";
 
 export interface UserAccount {
   id: string;
   name: string;
   email: string;
-  password: string;
   role: UserRole;
   avatarInitials: string;
   majorOrDepartment: string;
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  department: string;
+  active: boolean;
+}
+
+export interface ManagedUser extends AuthUser {
+  createdAt: string;
 }
 
 export type LessonType = "reading" | "quiz" | "assignment" | "oral_defense";

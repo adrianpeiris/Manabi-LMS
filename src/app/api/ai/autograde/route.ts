@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/api-auth";
 import { aiGradeSubmission } from "@/lib/ai-engine";
 import {
   getAllLmsState,
@@ -8,6 +9,8 @@ import {
 } from "@/lib/db";
 
 export async function POST(req: Request) {
+  const auth = requireApiUser(req, ["instructor"]);
+  if (auth.response) return auth.response;
   const { submissionId } = (await req.json()) as { submissionId: string };
   const sub = getSubmissionById(submissionId);
   if (!sub) {
@@ -32,6 +35,6 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     result,
-    state: getAllLmsState(),
+    state: getAllLmsState(auth.user),
   });
 }
