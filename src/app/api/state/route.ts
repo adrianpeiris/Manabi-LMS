@@ -87,7 +87,28 @@ export async function POST(req: Request) {
         studentId: user.id,
         studentName: user.name,
         type: "quiz",
-        content: `Auto-graded quiz attempt: ${correct}/${lesson.quizQuestions.length} correct`,
+        content: JSON.stringify({
+          kind: "quiz_attempt",
+          answers: lesson.quizQuestions.map((question) => {
+            const selectedIndex = answers[question.id];
+            return {
+              questionId: question.id,
+              question: question.prompt,
+              selectedIndex:
+                Number.isInteger(selectedIndex) &&
+                selectedIndex >= 0 &&
+                selectedIndex < question.options.length
+                  ? selectedIndex
+                  : null,
+              selectedAnswer:
+                Number.isInteger(selectedIndex) &&
+                selectedIndex >= 0 &&
+                selectedIndex < question.options.length
+                  ? question.options[selectedIndex]
+                  : "No answer",
+            };
+          }),
+        }),
         submittedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
         status: "graded",
         score,
@@ -141,6 +162,29 @@ export async function POST(req: Request) {
         String(body.feedback ?? ""),
         body.rubricBreakdown as RubricScore[] | undefined
       );
+      return NextResponse.json(getAllLmsState(user));
+    }
+    case "update_course": {
+      if (!hasRole(user, ["instructor"])) break;
+      const courseId = String(body.courseId ?? "");
+      const course = getCourseById(courseId);
+      if (!course) {
+        return NextResponse.json({ error: "Course not found" }, { status: 404 });
+      }
+
+      const outcomes = Array.isArray(body.learningOutcomes)
+        ? body.learningOutcomes
+            .filter((outcome): outcome is string => typeof outcome === "string")
+            .map((outcome) => outcome.trim())
+            .filter(Boolean)
+        : [];
+      const hours = Number(body.estimatedHours);
+      course.description = String(body.description ?? "").trim();
+      course.learningOutcomes = outcomes;
+      course.prerequisites = String(body.prerequisites ?? "").trim();
+      course.estimatedHours = Number.isFinite(hours) ? Math.max(0, hours) : 0;
+      course.targetAudience = String(body.targetAudience ?? "").trim();
+      saveCourse(course);
       return NextResponse.json(getAllLmsState(user));
     }
     case "add_discussion": {
@@ -225,6 +269,33 @@ export async function POST(req: Request) {
       const lessonId = `les-${Date.now().toString(36)}`;
       const title = String(body.title ?? "New Lesson");
       const content = String(body.content ?? "");
+      const rubric = Array.isArray(body.rubric)
+        ? body.rubric.flatMap((item, index) => {
+            if (!item || typeof item !== "object") return [];
+            const criterion = item as Record<string, unknown>;
+            const criterionTitle = String(criterion.title ?? "").trim();
+            const description = String(criterion.description ?? "").trim();
+            const maxPoints = Number(criterion.maxPoints);
+            if (!criterionTitle || !description || !Number.isFinite(maxPoints) || maxPoints < 1) {
+              return [];
+            }
+            const roundedPoints = Math.round(maxPoints);
+            if (roundedPoints < 1) return [];
+            return [{
+              id: String(criterion.id ?? `rub-${lessonId}-${index + 1}`),
+              title: criterionTitle,
+              description,
+              maxPoints: roundedPoints,
+            }];
+          })
+        : [];
+      if (type === "assignment" && Array.isArray(body.rubric) && rubric.length === 0) {
+        return NextResponse.json(
+          { error: "Assignments need at least one valid grading criterion" },
+          { status: 400 }
+        );
+      }
+      const rubricPoints = rubric.reduce((total, criterion) => total + criterion.maxPoints, 0);
 
       mod.lessons.push({
         id: lessonId,
@@ -234,7 +305,12 @@ export async function POST(req: Request) {
         type,
         durationMinutes: Number(body.durationMinutes ?? 15),
         dueDate: body.dueDate ? String(body.dueDate) : undefined,
-        points: type === "reading" ? undefined : Number(body.points ?? 100),
+        points:
+          type === "reading"
+            ? undefined
+            : type === "assignment" && rubric.length > 0
+            ? rubricPoints
+            : Number(body.points ?? 100),
         sections:
           type === "reading"
             ? [
@@ -251,7 +327,9 @@ export async function POST(req: Request) {
         assignmentPrompt: type === "assignment" ? content : undefined,
         rubric:
           type === "assignment"
-            ? [
+            ? rubric.length > 0
+              ? rubric
+              : [
                 {
                   id: `rub-${lessonId}-1`,
                   title: "Conceptual Accuracy",

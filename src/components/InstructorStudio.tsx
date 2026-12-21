@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -18,6 +18,7 @@ import type {
   Course,
   Enrollment,
   LessonType,
+  RubricCriterion,
   RubricScore,
   Submission,
 } from "@/lib/types";
@@ -67,14 +68,53 @@ export default function InstructorStudio({
   const [lessonTitle, setLessonTitle] = useState("");
   const [lessonType, setLessonType] = useState<LessonType>("reading");
   const [lessonContent, setLessonContent] = useState("");
+  const [rubricDraft, setRubricDraft] = useState<RubricCriterion[]>([
+    {
+      id: "instructor-rubric-1",
+      title: "Conceptual Accuracy",
+      description: "Accurately explain the core concepts and mechanisms.",
+      maxPoints: 50,
+    },
+    {
+      id: "instructor-rubric-2",
+      title: "Evidence & Reasoning",
+      description: "Support conclusions with relevant evidence and clear reasoning.",
+      maxPoints: 50,
+    },
+  ]);
+  const [detailCourseId, setDetailCourseId] = useState(courses[0]?.id ?? "");
+  const [courseDescription, setCourseDescription] = useState(
+    courses[0]?.description ?? ""
+  );
+  const [learningOutcomesText, setLearningOutcomesText] = useState(
+    courses[0]?.learningOutcomes?.join("\n") ?? ""
+  );
+  const [coursePrerequisites, setCoursePrerequisites] = useState(
+    courses[0]?.prerequisites ?? ""
+  );
+  const [estimatedHours, setEstimatedHours] = useState(
+    String(courses[0]?.estimatedHours ?? "")
+  );
+  const [targetAudience, setTargetAudience] = useState(
+    courses[0]?.targetAudience ?? ""
+  );
 
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
 
+  const detailCourse = courses.find((course) => course.id === detailCourseId);
   const selectedSub =
     submissions.find((s) => s.id === selectedSubId) ?? submissions[0];
 
   const pendingCount = submissions.filter((s) => s.status === "pending").length;
+
+  useEffect(() => {
+    setCourseDescription(detailCourse?.description ?? "");
+    setLearningOutcomesText(detailCourse?.learningOutcomes?.join("\n") ?? "");
+    setCoursePrerequisites(detailCourse?.prerequisites ?? "");
+    setEstimatedHours(String(detailCourse?.estimatedHours ?? ""));
+    setTargetAudience(detailCourse?.targetAudience ?? "");
+  }, [detailCourseId, courses, detailCourse]);
 
   async function runAiCoGrader(subId: string) {
     setAiGrading(true);
@@ -136,6 +176,15 @@ export default function InstructorStudio({
   async function handleAddLesson(e: React.FormEvent) {
     e.preventDefault();
     if (!lessonTitle.trim()) return;
+    const rubric =
+      lessonType === "assignment"
+        ? rubricDraft.map((criterion) => ({
+            ...criterion,
+            title: criterion.title.trim(),
+            description: criterion.description.trim(),
+            maxPoints: Math.round(criterion.maxPoints),
+          }))
+        : undefined;
     await onAction({
       action: "add_lesson",
       courseId: targetCourseId,
@@ -143,9 +192,27 @@ export default function InstructorStudio({
       title: lessonTitle,
       type: lessonType,
       content: lessonContent,
+      rubric,
     });
     setLessonTitle("");
     setLessonContent("");
+  }
+
+  async function handleSaveCourseDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detailCourse) return;
+    await onAction({
+      action: "update_course",
+      courseId: detailCourse.id,
+      description: courseDescription,
+      learningOutcomes: learningOutcomesText
+        .split("\n")
+        .map((outcome) => outcome.trim())
+        .filter(Boolean),
+      prerequisites: coursePrerequisites,
+      estimatedHours: Number(estimatedHours),
+      targetAudience,
+    });
   }
 
   async function handlePostAnnouncement(e: React.FormEvent) {
@@ -163,6 +230,10 @@ export default function InstructorStudio({
 
   const targetCourse =
     courses.find((c) => c.id === targetCourseId) ?? courses[0];
+  const rubricTotal = rubricDraft.reduce(
+    (total, criterion) => total + (Number(criterion.maxPoints) || 0),
+    0
+  );
 
   return (
     <div className="space-y-5">
@@ -294,11 +365,19 @@ export default function InstructorStudio({
                   <button
                     onClick={() => runAiCoGrader(selectedSub.id)}
                     disabled={aiGrading}
+                    title={
+                      selectedSub.type === "quiz"
+                        ? "AI reviews each answer against the quiz key; the automatic score remains authoritative."
+                        : "AI evaluates the submission against its rubric for instructor review."
+                    }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer shadow-xs"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {aiGrading
                       ? "Evaluating Rubric..."
+                      : selectedSub.type === "quiz" &&
+                        selectedSub.content.startsWith('{"kind":"quiz_attempt"')
+                      ? "AI Review Quiz Answers"
                       : "AI Grade Against Rubric"}
                   </button>
                 </div>
@@ -494,7 +573,118 @@ export default function InstructorStudio({
 
       {/* TAB 3: AI COURSE & MODULE BUILDER */}
       {tab === "builder" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="space-y-5">
+          <form
+            onSubmit={handleSaveCourseDetails}
+            className="rounded-xl bg-white border border-slate-200 p-5 space-y-4 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Course Information
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Add clear outcomes, prerequisites, and audience details for learners.
+                </p>
+              </div>
+              <select
+                value={detailCourseId}
+                onChange={(e) => setDetailCourseId(e.target.value)}
+                className="min-w-56 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                disabled={courses.length === 0}
+              >
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.code}: {course.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {detailCourse ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Course Description
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={courseDescription}
+                      onChange={(e) => setCourseDescription(e.target.value)}
+                      placeholder="Describe the course scope, skills, and learning experience."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Learning Outcomes (one per line)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={learningOutcomesText}
+                      onChange={(e) => setLearningOutcomesText(e.target.value)}
+                      placeholder={"Explain key concepts\nApply methods to a practical problem"}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Prerequisites
+                    </label>
+                    <input
+                      value={coursePrerequisites}
+                      onChange={(e) => setCoursePrerequisites(e.target.value)}
+                      placeholder="Knowledge or courses recommended first"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Estimated Study Hours
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={estimatedHours}
+                      onChange={(e) => setEstimatedHours(e.target.value)}
+                      placeholder="e.g. 24"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Intended Audience
+                    </label>
+                    <input
+                      value={targetAudience}
+                      onChange={(e) => setTargetAudience(e.target.value)}
+                      placeholder="e.g. Undergraduate learners"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                  >
+                    Save Course Information
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Create a course first to add course information.
+              </p>
+            )}
+          </form>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* 1-Click AI Full-Course Architect */}
           <form
             onSubmit={handleGenerateCourse}
@@ -647,9 +837,126 @@ export default function InstructorStudio({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
               />
 
+              {lessonType === "assignment" && (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-indigo-900">
+                        AI Co-Grading Criteria
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        The AI co-grader will evaluate each criterion; instructors review before publishing.
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold text-indigo-800">
+                      Total: {rubricTotal} pts
+                    </span>
+                  </div>
+
+                  {rubricDraft.map((criterion, index) => (
+                    <div
+                      key={criterion.id}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+                    >
+                      <input
+                        value={criterion.title}
+                        onChange={(e) =>
+                          setRubricDraft((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, title: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        placeholder="Criterion name"
+                        aria-label={`Criterion ${index + 1} name`}
+                        className="sm:col-span-4 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                      />
+                      <input
+                        value={criterion.description}
+                        onChange={(e) =>
+                          setRubricDraft((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, description: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        placeholder="What strong work demonstrates"
+                        aria-label={`Criterion ${index + 1} description`}
+                        className="sm:col-span-6 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                      />
+                      <div className="sm:col-span-2 flex gap-1">
+                        <input
+                          type="number"
+                          min="1"
+                          value={criterion.maxPoints}
+                          onChange={(e) =>
+                            setRubricDraft((current) =>
+                              current.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, maxPoints: Number(e.target.value) }
+                                  : item
+                              )
+                            )
+                          }
+                          aria-label={`Criterion ${index + 1} points`}
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-900"
+                        />
+                        {rubricDraft.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRubricDraft((current) =>
+                                current.filter((_, itemIndex) => itemIndex !== index)
+                              )
+                            }
+                            aria-label={`Remove criterion ${index + 1}`}
+                            className="rounded-lg px-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRubricDraft((current) => [
+                        ...current,
+                        {
+                          id: `instructor-rubric-${Date.now()}`,
+                          title: "",
+                          description: "",
+                          maxPoints: 10,
+                        },
+                      ])
+                    }
+                    className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                  >
+                    + Add criterion
+                  </button>
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={!lessonTitle.trim()}
+                disabled={
+                  !lessonTitle.trim() ||
+                  (lessonType === "assignment" &&
+                    (rubricDraft.length === 0 ||
+                      rubricDraft.some(
+                        (criterion) =>
+                          !criterion.title.trim() ||
+                          !criterion.description.trim() ||
+                          !Number.isFinite(criterion.maxPoints) ||
+                          criterion.maxPoints < 1
+                      )))
+                }
                 className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50 cursor-pointer"
               >
                 Add Lesson to Module
@@ -688,6 +995,7 @@ export default function InstructorStudio({
               </button>
             </form>
           </div>
+        </div>
         </div>
       )}
     </div>

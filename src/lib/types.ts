@@ -84,6 +84,11 @@ export interface Course {
   code: string;
   title: string;
   subtitle: string;
+  description?: string;
+  learningOutcomes?: string[];
+  prerequisites?: string;
+  estimatedHours?: number;
+  targetAudience?: string;
   category: string;
   level: "Beginner" | "Intermediate" | "Advanced";
   instructorId: string;

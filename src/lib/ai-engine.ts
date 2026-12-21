@@ -163,19 +163,49 @@ export async function aiGradeSubmission(
   lesson: LessonItem,
   submissionText: string
 ): Promise<AiGradeResult> {
-  const rubric = lesson.rubric ?? [
-    {
-      id: "rub-gen",
-      title: "Technical Accuracy & Depth",
-      description: "Accurate mechanism, causal explanation, and concrete justification.",
-      maxPoints: lesson.points ?? 100,
-    },
-  ];
+  let quizAnswers:
+    | { questionId: string; selectedIndex: number | null }[]
+    | undefined;
+  if (lesson.type === "quiz") {
+    try {
+      const attempt = JSON.parse(submissionText) as {
+        kind?: string;
+        answers?: { questionId: string; selectedIndex: number | null }[];
+      };
+      if (attempt.kind === "quiz_attempt" && Array.isArray(attempt.answers)) {
+        quizAnswers = attempt.answers;
+      }
+    } catch {
+      quizAnswers = undefined;
+    }
+  }
+
+  const quizQuestions = lesson.quizQuestions ?? [];
+  const quizPoints = lesson.points ?? quizQuestions.length * 10;
+  const quizRubric = quizQuestions.map((question, index) => ({
+    id: question.id,
+    title: question.prompt,
+    description: `Correct answer: ${question.options[question.correctIndex] ?? "Not set"}`,
+    maxPoints:
+      Math.floor(quizPoints / Math.max(1, quizQuestions.length)) +
+      (index < quizPoints % Math.max(1, quizQuestions.length) ? 1 : 0),
+  }));
+  const rubric = quizAnswers
+    ? quizRubric
+    : lesson.rubric ?? [
+        {
+          id: "rub-gen",
+          title: "Technical Accuracy & Depth",
+          description: "Accurate mechanism, causal explanation, and concrete justification.",
+          maxPoints: lesson.points ?? 100,
+        },
+      ];
   const maxTotal = rubric.reduce((acc, r) => acc + r.maxPoints, 0);
 
   const prompt = `You are an Instructor AI Grading Co-Pilot in an LMS.
 Assignment: "${lesson.title}"
 Prompt: ${lesson.assignmentPrompt ?? ""}
+${quizAnswers ? "For this multiple-choice quiz, award points only when the selected answer index matches the correct answer. The deterministic quiz score remains authoritative; this is a human-reviewed co-grader suggestion." : ""}
 Rubric:
 ${rubric.map((r) => `- id:${r.id} | ${r.title} (${r.maxPoints} pts): ${r.description}`).join("\n")}
 
@@ -197,6 +227,35 @@ Grade strictly and fairly against the rubric. Return strict JSON:
   const ai = await callGeminiJson<Omit<AiGradeResult, "engine">>(prompt);
   if (ai?.feedback && Array.isArray(ai.rubricBreakdown)) {
     return { ...ai, engine: "gemini" };
+  }
+
+  if (quizAnswers) {
+    const answersByQuestion = new Map(
+      quizAnswers.map((answer) => [answer.questionId, answer.selectedIndex])
+    );
+    const breakdown: RubricScore[] = quizQuestions.map((question, index) => {
+      const correct = answersByQuestion.get(question.id) === question.correctIndex;
+      return {
+        criterionId: question.id,
+        criterionTitle: question.prompt,
+        awarded: correct ? quizRubric[index].maxPoints : 0,
+        maxPoints: quizRubric[index].maxPoints,
+        comment: correct
+          ? "Selected answer matches the keyed correct answer."
+          : `Selected answer did not match the keyed correct answer${question.explanation ? `; review: ${question.explanation}` : "."}`,
+      };
+    });
+    const suggestedScore = breakdown.reduce((total, item) => total + item.awarded, 0);
+    return {
+      suggestedScore,
+      maxPoints: maxTotal,
+      feedback:
+        suggestedScore === maxTotal
+          ? "All selected answers match the quiz key."
+          : "Review the missed quiz concepts and explanations before finalizing feedback.",
+      rubricBreakdown: breakdown,
+      engine: "local",
+    };
   }
 
   const lower = submissionText.toLowerCase();

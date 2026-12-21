@@ -105,12 +105,51 @@ export default function CourseCatalog({
                     {course.title}
                   </h3>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    {course.subtitle}
+                    {course.description || course.subtitle}
                   </p>
                   <div className="text-[11px] text-slate-500 pt-1">
                     {course.instructorName} · {course.modules.length} Modules ·{" "}
                     {totalLessons} Lessons
                   </div>
+                  {(course.estimatedHours || course.targetAudience) && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {course.estimatedHours ? (
+                        <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700">
+                          {course.estimatedHours} study hours
+                        </span>
+                      ) : null}
+                      {course.targetAudience && (
+                        <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                          {course.targetAudience}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {course.prerequisites && (
+                    <p className="text-[11px] text-slate-500">
+                      <span className="font-semibold text-slate-700">
+                        Recommended background:
+                      </span>{" "}
+                      {course.prerequisites}
+                    </p>
+                  )}
+                  {!!course.learningOutcomes?.length && (
+                    <div className="pt-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        Learning outcomes
+                      </p>
+                      <ul className="mt-1 space-y-1">
+                        {course.learningOutcomes.slice(0, 3).map((outcome, index) => (
+                          <li
+                            key={`${course.id}-outcome-${index}`}
+                            className="text-[11px] text-slate-600"
+                          >
+                            • {outcome}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
