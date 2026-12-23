@@ -8,7 +8,7 @@ import type {
   LoginEvent,
   Submission,
   UserAccount,
-} from "./types";
+} from "@/types/lms";
 
 export const INITIAL_USERS: UserAccount[] = [
   {

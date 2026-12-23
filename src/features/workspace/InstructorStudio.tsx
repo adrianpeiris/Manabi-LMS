@@ -21,7 +21,7 @@ import type {
   RubricCriterion,
   RubricScore,
   Submission,
-} from "@/lib/types";
+} from "@/types/lms";
 
 interface InstructorStudioProps {
   courses: Course[];

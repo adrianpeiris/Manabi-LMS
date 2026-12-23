@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { getGeminiConfig } from "./db";
+import { getGeminiConfig } from "@/server/database/db";
 import type {
   AiGradeResult,
   Course,
@@ -8,7 +8,7 @@ import type {
   ParagraphLensResult,
   PreFlightCoachResult,
   RubricScore,
-} from "./types";
+} from "@/types/lms";
 
 async function callGeminiJson<T>(prompt: string): Promise<T | null> {
   const { apiKey, model } = getGeminiConfig();

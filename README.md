@@ -98,6 +98,16 @@ MANABI_ADMIN_PASSWORD=replace-with-a-unique-password-of-12-or-more-characters
 
 On first startup, Manabi creates the administrator account in SQLite. After that, administrators create accounts and assign student or instructor roles from the admin console. There is no public registration. Passwords are stored as salted hashes and sign-in uses an HTTP-only session cookie. The bootstrap values are only used when the database has no accounts; changing them later does not change the existing admin password.
 
+The admin console can deactivate/reactivate accounts and change student/instructor roles. It records successful and failed sign-ins, sign-outs, and account changes in the administrator activity log. Account creation and status changes also send email notifications when delivery is configured. Add these optional settings to `.env.local` to deliver mail through Resend:
+
+```dotenv
+RESEND_API_KEY=your_resend_api_key
+RESEND_FROM_EMAIL="Manabi LMS <accounts@your-verified-domain.example>"
+APP_URL=https://your-manabi-host.example
+```
+
+Verify the sender domain in Resend first. Without these settings, account changes still work and the admin email history shows that delivery is not configured. The initial password is never emailed; share it separately through a secure channel. Delivery outcomes appear in the admin console.
+
 ### Run locally
 
 ```bash
@@ -119,31 +129,37 @@ On first run, Manabi creates `manabi.db` in the project directory. Set `MANABI_D
 
 SQLite is the database integrated for this prototype. It is suitable for local development and a single application instance. A hosted multi-instance deployment should move to a managed PostgreSQL database before production.
 
-The seeded demo database includes sample courses, progress, login activity, and lesson activity. Login-event and lesson-activity rows are example data, not a record of actual authentication or every learner action.
+The seeded demo database includes sample courses, progress, login activity, and lesson activity. Those seeded login-event and lesson-activity rows are examples, not a record of actual authentication. Actual sign-in and admin account actions are recorded separately in the admin audit log.
 
 ## Project structure
 
 ```text
 src/
   app/
-    api/                 API routes for LMS and AI actions
+    api/                 Stable Next.js API route handlers
     globals.css          Global application styles
     layout.tsx           Application metadata and layout
     page.tsx             LMS entry point
-  components/            Student, instructor, course, and settings UI
-  lib/
-    ai-engine.ts         Gemini integration and local fallbacks
-    db.ts                SQLite persistence
-    seed-data.ts         Demo data and migrations
-    types.ts             Shared TypeScript types
+  features/
+    admin/               Administrator account and activity UI
+    auth/                Sign-in UI
+    shell/               Top-level application routing
+    workspace/           Student, instructor, course, and settings UI
+  server/
+    ai/                  Gemini integration and local fallbacks
+    auth/                Session and API authorization
+    database/            SQLite persistence and seed data
+    email/               Account email notifications
+  types/
+    lms.ts               Shared application types
 ```
 
 ## Development status
 
-Manabi is an actively developed prototype. The primary student and instructor workflows are implemented, and the production build currently succeeds.
+Manabi is an actively developed prototype. The primary student and instructor workflows, admin account management, admin audit log, and optional account email notifications are implemented.
 
 > [!IMPORTANT]
-> This is a learning prototype, not a production-ready identity platform. Administrators create accounts and assign student or instructor access; they can also change roles or deactivate accounts. API routes enforce those roles. Before real-world deployment, add password recovery, email verification, login rate limiting, operational monitoring, and a production database/backup strategy. Keep admin bootstrap credentials private in `.env.local`.
+> This is a learning prototype, not a production-ready identity platform. Administrators create accounts and assign student or instructor access; they can also change roles or deactivate accounts. API routes enforce those roles. Before real-world deployment, add password recovery, email verification, login rate limiting, audit-log retention/monitoring, and a production database/backup strategy. Keep admin bootstrap credentials private in `.env.local`.
 
 ## Safety and deployment
 

@@ -4,7 +4,7 @@ import {
   getBootstrapStatus,
   SESSION_COOKIE,
   SESSION_DURATION_SECONDS,
-} from "@/lib/auth";
+} from "@/server/auth/auth";
 
 export async function POST(request: Request) {
   const body = (await request.json()) as Record<string, unknown>;

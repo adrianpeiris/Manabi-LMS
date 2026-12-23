@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import type { AuthUser } from "@/lib/types";
+import type { AuthUser } from "@/types/lms";
 
 export default function LoginPage({
   bootstrapError,

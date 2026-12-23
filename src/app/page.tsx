@@ -1,6 +1,6 @@
-import ManabiApp from "@/components/ManabiApp";
-import { getAuthUser, getBootstrapStatus, SESSION_COOKIE } from "@/lib/auth";
-import { getAllLmsState } from "@/lib/db";
+import ManabiApp from "@/features/shell/ManabiApp";
+import { getAuthUser, getBootstrapStatus, SESSION_COOKIE } from "@/server/auth/auth";
+import { getAllLmsState } from "@/server/database/db";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";

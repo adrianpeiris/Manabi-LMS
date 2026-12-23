@@ -23,7 +23,7 @@ import type {
   ParagraphLensResult,
   PreFlightCoachResult,
   Submission,
-} from "@/lib/types";
+} from "@/types/lms";
 
 interface CoursePlayerProps {
   course: Course;

@@ -20,7 +20,7 @@ import type {
   LessonActivity,
   LoginEvent,
   Submission,
-} from "@/lib/types";
+} from "@/types/lms";
 
 interface StudentDashboardProps {
   studentName: string;

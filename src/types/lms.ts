@@ -22,6 +22,25 @@ export interface ManagedUser extends AuthUser {
   createdAt: string;
 }
 
+export interface AdminAuditEvent {
+  id: string;
+  actorEmail: string;
+  action: string;
+  targetEmail: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface EmailNotification {
+  id: string;
+  recipient: string;
+  subject: string;
+  event: string;
+  status: "sent" | "failed" | "not_configured";
+  error: string;
+  createdAt: string;
+}
+
 export type LessonType = "reading" | "quiz" | "assignment" | "oral_defense";
 
 export interface QuizQuestion {

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { AuthUser } from "@/lib/types";
-import AdminDashboard from "./AdminDashboard";
-import LoginPage from "./LoginPage";
-import ManabiWorkspace, { type LmsStatePayload } from "./ManabiWorkspace";
+import AdminDashboard from "@/features/admin/AdminDashboard";
+import LoginPage from "@/features/auth/LoginPage";
+import ManabiWorkspace, { type LmsStatePayload } from "@/features/workspace/ManabiWorkspace";
+import type { AuthUser } from "@/types/lms";
 
 export default function ManabiApp({
   initialUser,

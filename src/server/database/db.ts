@@ -1,4 +1,5 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   ACTIVE_STUDENT,
@@ -13,16 +14,18 @@ import {
 } from "./seed-data";
 import type {
   Announcement,
+  AdminAuditEvent,
   ConfusionSignal,
   Course,
   DiscussionPost,
   Enrollment,
+  EmailNotification,
   LessonActivity,
   LoginEvent,
   RubricScore,
   Submission,
   UserRole,
-} from "./types";
+} from "@/types/lms";
 
 const DB_PATH = process.env.MANABI_DB_PATH
   ? path.resolve(process.env.MANABI_DB_PATH)
@@ -105,6 +108,23 @@ export function getDb(): DatabaseSync {
         user_id TEXT NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
         expires_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id TEXT PRIMARY KEY,
+        actor_email TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_email TEXT NOT NULL DEFAULT '',
+        details TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS email_notifications (
+        id TEXT PRIMARY KEY,
+        recipient TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        event TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('sent', 'failed', 'not_configured')),
+        error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
     `);
 
     const cnt = db
@@ -147,6 +167,108 @@ export function getDb(): DatabaseSync {
     global.__manabiLmsDb = db;
   }
   return global.__manabiLmsDb;
+}
+
+export function recordAdminAuditEvent(input: {
+  actorEmail: string;
+  action: string;
+  targetEmail?: string;
+  details?: string;
+}) {
+  getDb()
+    .prepare(
+      `INSERT INTO admin_audit_events
+        (id, actor_email, action, target_email, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      randomUUID(),
+      input.actorEmail.trim().slice(0, 254),
+      input.action.slice(0, 80),
+      input.targetEmail?.trim().slice(0, 254) ?? "",
+      input.details?.slice(0, 500) ?? "",
+      new Date().toISOString()
+    );
+}
+
+export function recordEmailNotification(input: {
+  recipient: string;
+  subject: string;
+  event: string;
+  status: EmailNotification["status"];
+  error?: string;
+}) {
+  const id = randomUUID();
+  getDb()
+    .prepare(
+      `INSERT INTO email_notifications
+        (id, recipient, subject, event, status, error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      id,
+      input.recipient.slice(0, 254),
+      input.subject.slice(0, 200),
+      input.event.slice(0, 80),
+      input.status,
+      input.error?.slice(0, 500) ?? "",
+      new Date().toISOString()
+    );
+  return id;
+}
+
+export function listAdminActivity(): {
+  events: AdminAuditEvent[];
+  notifications: EmailNotification[];
+} {
+  const db = getDb();
+  const events = db
+    .prepare(
+      `SELECT id, actor_email, action, target_email, details, created_at
+       FROM admin_audit_events ORDER BY created_at DESC LIMIT 50`
+    )
+    .all() as {
+    id: string;
+    actor_email: string;
+    action: string;
+    target_email: string;
+    details: string;
+    created_at: string;
+  }[];
+  const notifications = db
+    .prepare(
+      `SELECT id, recipient, subject, event, status, error, created_at
+       FROM email_notifications ORDER BY created_at DESC LIMIT 30`
+    )
+    .all() as {
+    id: string;
+    recipient: string;
+    subject: string;
+    event: string;
+    status: EmailNotification["status"];
+    error: string;
+    created_at: string;
+  }[];
+
+  return {
+    events: events.map((event) => ({
+      id: event.id,
+      actorEmail: event.actor_email,
+      action: event.action,
+      targetEmail: event.target_email,
+      details: event.details,
+      createdAt: event.created_at,
+    })),
+    notifications: notifications.map((notification) => ({
+      id: notification.id,
+      recipient: notification.recipient,
+      subject: notification.subject,
+      event: notification.event,
+      status: notification.status,
+      error: notification.error,
+      createdAt: notification.created_at,
+    })),
+  };
 }
 
 function seedDatabase(db: DatabaseSync) {

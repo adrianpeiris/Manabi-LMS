@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireApiUser } from "@/lib/api-auth";
-import { generateAiTaReply } from "@/lib/ai-engine";
+import { requireApiUser } from "@/server/auth/api-auth";
+import { generateAiTaReply } from "@/server/ai/ai-engine";
 import {
   addDiscussionReply,
   createAnnouncement,
@@ -14,8 +14,8 @@ import {
   setGeminiConfig,
   toggleEnrollment,
   upsertSubmission,
-} from "@/lib/db";
-import type { AuthUser, LessonType, RubricScore, UserRole } from "@/lib/types";
+} from "@/server/database/db";
+import type { AuthUser, LessonType, RubricScore, UserRole } from "@/types/lms";
 
 function hasRole<R extends UserRole>(
   user: AuthUser,

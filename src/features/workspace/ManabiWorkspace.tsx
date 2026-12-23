@@ -23,12 +23,12 @@ import type {
   LoginEvent,
   Submission,
   UserRole,
-} from "@/lib/types";
-import StudentDashboard from "./StudentDashboard";
-import CourseCatalog from "./CourseCatalog";
-import CoursePlayer from "./CoursePlayer";
-import InstructorStudio from "./InstructorStudio";
-import NeuralSettingsModal from "./NeuralSettingsModal";
+} from "@/types/lms";
+import CourseCatalog from "@/features/workspace/CourseCatalog";
+import CoursePlayer from "@/features/workspace/CoursePlayer";
+import InstructorStudio from "@/features/workspace/InstructorStudio";
+import NeuralSettingsModal from "@/features/workspace/NeuralSettingsModal";
+import StudentDashboard from "@/features/workspace/StudentDashboard";
 
 export interface LmsStatePayload {
   courses: Course[];

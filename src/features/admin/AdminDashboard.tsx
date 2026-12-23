@@ -2,14 +2,22 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  Activity,
   GraduationCap,
+  Mail,
   LogOut,
   Plus,
+  RefreshCw,
   ShieldCheck,
   UserRound,
   Users,
 } from "lucide-react";
-import type { AuthUser, ManagedUser } from "@/lib/types";
+import type {
+  AdminAuditEvent,
+  AuthUser,
+  EmailNotification,
+  ManagedUser,
+} from "@/types/lms";
 
 async function readError(response: Response) {
   const body = (await response.json()) as { error?: string };
@@ -24,7 +32,10 @@ export default function AdminDashboard({
   onSignOut: () => void;
 }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [events, setEvents] = useState<AdminAuditEvent[]>([]);
+  const [notifications, setNotifications] = useState<EmailNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -44,8 +55,27 @@ export default function AdminDashboard({
     }
   }
 
+  async function loadActivity() {
+    setActivityLoading(true);
+    try {
+      const response = await fetch("/api/admin/activity", { cache: "no-store" });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as {
+        events: AdminAuditEvent[];
+        notifications: EmailNotification[];
+      };
+      setEvents(data.events);
+      setNotifications(data.notifications);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load activity.");
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
   useEffect(() => {
     void loadUsers();
+    void loadActivity();
   }, []);
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -68,10 +98,20 @@ export default function AdminDashboard({
         }),
       });
       if (!response.ok) throw new Error(await readError(response));
-      const data = (await response.json()) as { users: ManagedUser[] };
+      const data = (await response.json()) as {
+        users: ManagedUser[];
+        notification: { status: EmailNotification["status"]; error?: string };
+      };
       setUsers(data.users);
-      setNotice("Account created. Share the temporary password securely.");
+      setNotice(
+        data.notification.status === "sent"
+          ? "Account created and notification email sent. Share the initial password separately."
+          : data.notification.status === "failed"
+            ? `Account created, but the notification email failed: ${data.notification.error ?? "check the activity log"}.`
+            : "Account created. Email is not configured; share the initial password securely."
+      );
       form.reset();
+      await loadActivity();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create account.");
     } finally {
@@ -92,9 +132,21 @@ export default function AdminDashboard({
         body: JSON.stringify({ id, ...update }),
       });
       if (!response.ok) throw new Error(await readError(response));
-      const data = (await response.json()) as { users: ManagedUser[] };
+      const data = (await response.json()) as {
+        users: ManagedUser[];
+        notification?: { status: EmailNotification["status"]; error?: string };
+      };
       setUsers(data.users);
-      setNotice("Account updated.");
+      setNotice(
+        data.notification?.status === "sent"
+          ? "Account updated and notification email sent."
+          : data.notification?.status === "failed"
+            ? `Account updated, but the notification email failed: ${data.notification.error ?? "check the activity log"}.`
+            : data.notification?.status === "not_configured"
+              ? "Account updated. Email is not configured."
+              : "Account updated."
+      );
+      await loadActivity();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to update account.");
     }
@@ -139,14 +191,28 @@ export default function AdminDashboard({
 
       <div className="mx-auto max-w-7xl space-y-8 px-5 py-8 sm:px-8">
         <section>
-          <p className="text-sm font-semibold text-blue-700">ADMINISTRATION</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
-            Accounts & access
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-            Create accounts and assign student or instructor access. Only
-            administrators can change roles or deactivate accounts.
-          </p>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-blue-700">ADMINISTRATION</p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+                Accounts & access
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+                Create accounts, assign roles, deactivate access, and review authentication and email activity.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void Promise.all([loadUsers(), loadActivity()]);
+              }}
+              disabled={loading || activityLoading}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-4 w-4 ${activityLoading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
         </section>
 
         <section className="grid gap-4 sm:grid-cols-3">
@@ -336,6 +402,96 @@ export default function AdminDashboard({
               {saving ? "Creating account…" : "Create account"}
             </button>
           </form>
+        </section>
+
+        <section className="grid items-start gap-6 xl:grid-cols-2">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
+              <Activity className="h-4 w-4 text-blue-700" />
+              <div>
+                <h2 className="font-semibold">Authentication & admin log</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Recent sign-ins, failed attempts, and account changes.
+                </p>
+              </div>
+            </div>
+            {activityLoading ? (
+              <p className="px-5 py-6 text-sm text-slate-500">Loading activity…</p>
+            ) : events.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-slate-500">No activity recorded yet.</p>
+            ) : (
+              <ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto">
+                {events.map((event) => (
+                  <li key={event.id} className="px-5 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-slate-800">
+                        {event.action.replaceAll("_", " ")}
+                      </p>
+                      <time className="text-xs text-slate-500">
+                        {new Date(event.createdAt).toLocaleString()}
+                      </time>
+                    </div>
+                    <p className="mt-1 break-all text-xs text-slate-600">
+                      {event.actorEmail}
+                      {event.targetEmail ? ` → ${event.targetEmail}` : ""}
+                    </p>
+                    {event.details && (
+                      <p className="mt-1 text-xs text-slate-500">{event.details}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-4">
+              <Mail className="h-4 w-4 text-indigo-700" />
+              <div>
+                <h2 className="font-semibold">Email delivery</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Account notification delivery results.
+                </p>
+              </div>
+            </div>
+            {activityLoading ? (
+              <p className="px-5 py-6 text-sm text-slate-500">Loading email history…</p>
+            ) : notifications.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-slate-500">No notification emails recorded yet.</p>
+            ) : (
+              <ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto">
+                {notifications.map((notification) => (
+                  <li key={notification.id} className="px-5 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-slate-800">{notification.subject}</p>
+                      <span
+                        className={`rounded-full px-2 py-1 text-[11px] font-semibold ${
+                          notification.status === "sent"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : notification.status === "failed"
+                              ? "bg-red-50 text-red-700"
+                              : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {notification.status.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                    <p className="mt-1 break-all text-xs text-slate-600">
+                      {notification.recipient} · {notification.event.replaceAll("_", " ")}
+                    </p>
+                    <time className="mt-1 block text-xs text-slate-500">
+                      {new Date(notification.createdAt).toLocaleString()}
+                    </time>
+                    {notification.error && (
+                      <p className="mt-1 break-words text-xs text-red-700">
+                        {notification.error}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
       </div>
     </main>

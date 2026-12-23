@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireApiUser } from "@/lib/api-auth";
-import { runPreFlightCoach } from "@/lib/ai-engine";
-import { getCourseById } from "@/lib/db";
+import { requireApiUser } from "@/server/auth/api-auth";
+import { runPreFlightCoach } from "@/server/ai/ai-engine";
+import { getCourseById } from "@/server/database/db";
 
 export async function POST(req: Request) {
   const auth = requireApiUser(req, ["student"]);

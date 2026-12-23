@@ -3,8 +3,10 @@ import {
   createManagedUser,
   listManagedUsers,
   updateManagedUser,
-} from "@/lib/auth";
-import { requireApiUser } from "@/lib/api-auth";
+} from "@/server/auth/auth";
+import { requireApiUser } from "@/server/auth/api-auth";
+import { recordAdminAuditEvent } from "@/server/database/db";
+import { sendAccountNotification } from "@/server/email/notifications";
 
 export async function GET(request: Request) {
   const auth = requireApiUser(request, ["admin"]);
@@ -48,7 +50,23 @@ export async function POST(request: Request) {
     }
     throw error;
   }
-  return NextResponse.json({ users: listManagedUsers() }, { status: 201 });
+  recordAdminAuditEvent({
+    actorEmail: auth.user.email,
+    action: "account_created",
+    targetEmail: email,
+    details: `Role: ${role}.`,
+  });
+  const notification = await sendAccountNotification({
+    name,
+    email,
+    role,
+    event: "account_created",
+    active: true,
+  });
+  return NextResponse.json(
+    { users: listManagedUsers(), notification },
+    { status: 201 }
+  );
 }
 
 export async function PATCH(request: Request) {
@@ -63,6 +81,10 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "A user and role or status are required." }, { status: 400 });
   }
 
+  const previous = listManagedUsers().find((account) => account.id === id);
+  if (!previous) {
+    return NextResponse.json({ error: "Account not found." }, { status: 404 });
+  }
   try {
     const updated = updateManagedUser(id, { role, active });
     if (!updated) {
@@ -74,5 +96,33 @@ export async function PATCH(request: Request) {
     }
     throw error;
   }
-  return NextResponse.json({ users: listManagedUsers() });
+  const nextRole = role ?? previous.role;
+  const nextActive = active ?? previous.active;
+  const action =
+    nextActive !== previous.active
+      ? nextActive
+        ? "account_activated"
+        : "account_deactivated"
+      : "account_role_changed";
+  recordAdminAuditEvent({
+    actorEmail: auth.user.email,
+    action,
+    targetEmail: previous.email,
+    details: `Role: ${previous.role} → ${nextRole}; active: ${previous.active} → ${nextActive}.`,
+  });
+
+  const notificationRole =
+    nextRole === "student" || nextRole === "instructor" ? nextRole : undefined;
+  const notification =
+    notificationRole &&
+    (previous.active !== nextActive || previous.role !== nextRole)
+      ? await sendAccountNotification({
+          name: previous.name,
+          email: previous.email,
+          role: notificationRole,
+          event: "account_updated",
+          active: nextActive,
+        })
+      : undefined;
+  return NextResponse.json({ users: listManagedUsers(), notification });
 }

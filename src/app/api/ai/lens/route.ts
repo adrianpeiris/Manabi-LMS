@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireApiUser } from "@/lib/api-auth";
-import { explainConfusedParagraph } from "@/lib/ai-engine";
-import { getAllLmsState, logConfusionSignal } from "@/lib/db";
+import { requireApiUser } from "@/server/auth/api-auth";
+import { explainConfusedParagraph } from "@/server/ai/ai-engine";
+import { getAllLmsState, logConfusionSignal } from "@/server/database/db";
 
 export async function POST(req: Request) {
   const auth = requireApiUser(req, ["student", "instructor"]);

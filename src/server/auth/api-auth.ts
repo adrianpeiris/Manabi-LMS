@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getRequestUser } from "@/lib/auth";
-import type { AuthUser, UserRole } from "@/lib/types";
+import { getRequestUser } from "@/server/auth/auth";
+import type { AuthUser, UserRole } from "@/types/lms";
 
 export function requireApiUser(
   request: Request,

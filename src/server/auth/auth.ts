@@ -5,8 +5,8 @@ import {
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
-import { getDb } from "@/lib/db";
-import type { AuthUser, ManagedUser, UserRole } from "@/lib/types";
+import { getDb, recordAdminAuditEvent } from "@/server/database/db";
+import type { AuthUser, ManagedUser, UserRole } from "@/types/lms";
 
 export const SESSION_COOKIE = "manabi_session";
 export const SESSION_DURATION_SECONDS = 60 * 60 * 12;
@@ -103,7 +103,14 @@ export function getBootstrapStatus(): {
 
 export function authenticate(email: string, password: string) {
   const bootstrap = getBootstrapStatus();
-  if (!bootstrap.ready) return { error: bootstrap.error ?? "Admin setup is required." };
+  if (!bootstrap.ready) {
+    recordAdminAuditEvent({
+      actorEmail: email,
+      action: "login_failed",
+      details: "Administrator setup is required.",
+    });
+    return { error: bootstrap.error ?? "Admin setup is required." };
+  }
 
   const row = getDb()
     .prepare("SELECT * FROM user_accounts WHERE email = ?")
@@ -111,12 +118,22 @@ export function authenticate(email: string, password: string) {
 
   if (!row || !row.active) {
     hashPassword(password, "manabi-invalid-login-padding");
+    recordAdminAuditEvent({
+      actorEmail: email,
+      action: "login_failed",
+      details: row ? "Account is deactivated." : "Account was not found.",
+    });
     return { error: "Email or password is incorrect." };
   }
 
   const expected = Buffer.from(row.password_hash, "hex");
   const actual = Buffer.from(hashPassword(password, row.password_salt), "hex");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    recordAdminAuditEvent({
+      actorEmail: email,
+      action: "login_failed",
+      details: "Incorrect password.",
+    });
     return { error: "Email or password is incorrect." };
   }
 
@@ -128,6 +145,11 @@ export function authenticate(email: string, password: string) {
   getDb()
     .prepare("INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
     .run(tokenHash, row.id, expiresAt);
+  recordAdminAuditEvent({
+    actorEmail: row.email,
+    action: "login_succeeded",
+    details: `Role: ${row.role}.`,
+  });
 
   return { user: toAuthUser(row), token };
 }
@@ -151,6 +173,23 @@ export function revokeSession(token?: string | null) {
   if (!token) return;
   const tokenHash = createHash("sha256").update(token).digest("hex");
   getDb().prepare("DELETE FROM user_sessions WHERE token_hash = ?").run(tokenHash);
+}
+
+export function revokeSessionForRequest(request: Request) {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const sessionCookie = cookieHeader
+    .split(";")
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(`${SESSION_COOKIE}=`));
+  const token = sessionCookie?.slice(SESSION_COOKIE.length + 1);
+  const user = getAuthUser(token);
+  revokeSession(token);
+  if (user) {
+    recordAdminAuditEvent({
+      actorEmail: user.email,
+      action: "signed_out",
+    });
+  }
 }
 
 export function getRequestUser(request: Request): AuthUser | null {
