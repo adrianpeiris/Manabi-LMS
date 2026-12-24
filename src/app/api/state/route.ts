@@ -5,15 +5,18 @@ import {
   addDiscussionReply,
   createAnnouncement,
   createDiscussionPost,
+  deleteAssignmentDraft,
   getAllLmsState,
   getCourseById,
   markLessonProgress,
   resetAllData,
   saveCourse,
+  saveAssignmentDraft,
   saveSubmissionGrade,
   setGeminiConfig,
   toggleEnrollment,
   upsertSubmission,
+  isStudentEnrolledInCourse,
 } from "@/server/database/db";
 import type { AuthUser, LessonType, RubricScore, UserRole } from "@/types/lms";
 
@@ -151,7 +154,44 @@ export async function POST(req: Request) {
         maxPoints: lesson.points ?? 100,
         instructorFeedback: "",
       });
+      deleteAssignmentDraft(user.id, courseId, lessonId);
       markLessonProgress(courseId, lessonId, true, user);
+      return NextResponse.json(getAllLmsState(user));
+    }
+    case "save_assignment_draft": {
+      if (!hasRole(user, ["student"])) break;
+      const courseId =
+        typeof body.courseId === "string" ? body.courseId : "";
+      const lessonId =
+        typeof body.lessonId === "string" ? body.lessonId : "";
+      const content = typeof body.content === "string" ? body.content : "";
+      if (!courseId || !lessonId || content.length > 50000) {
+        return NextResponse.json(
+          { error: "Draft details are invalid or too long." },
+          { status: 400 }
+        );
+      }
+      if (!isStudentEnrolledInCourse(courseId, user.id)) {
+        return NextResponse.json(
+          { error: "Enroll in the course before saving an assignment draft." },
+          { status: 403 }
+        );
+      }
+      const course = getCourseById(courseId);
+      const lesson = course?.modules
+        .flatMap((module) => module.lessons)
+        .find((item) => item.id === lessonId);
+      if (!lesson || lesson.type !== "assignment") {
+        return NextResponse.json(
+          { error: "Assignment not found." },
+          { status: 404 }
+        );
+      }
+      if (content.trim()) {
+        saveAssignmentDraft(user.id, courseId, lessonId, content);
+      } else {
+        deleteAssignmentDraft(user.id, courseId, lessonId);
+      }
       return NextResponse.json(getAllLmsState(user));
     }
     case "grade_submission": {

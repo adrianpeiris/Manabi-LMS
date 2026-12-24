@@ -15,6 +15,7 @@ import {
 import type {
   Announcement,
   AdminAuditEvent,
+  AssignmentDraft,
   ConfusionSignal,
   Course,
   DiscussionPost,
@@ -23,6 +24,7 @@ import type {
   LessonActivity,
   LoginEvent,
   RubricScore,
+  StudentNotice,
   Submission,
   UserRole,
 } from "@/types/lms";
@@ -125,6 +127,24 @@ export function getDb(): DatabaseSync {
         error TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS student_notices (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        priority TEXT NOT NULL CHECK (priority IN ('normal', 'important')),
+        created_by_email TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        active INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE TABLE IF NOT EXISTS assignment_drafts (
+        student_id TEXT NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
+        course_id TEXT NOT NULL,
+        lesson_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (student_id, course_id, lesson_id)
+      );
     `);
 
     const cnt = db
@@ -167,6 +187,237 @@ export function getDb(): DatabaseSync {
     global.__manabiLmsDb = db;
   }
   return global.__manabiLmsDb;
+}
+
+export function getSystemDiagnostics() {
+  const db = getDb();
+  const connection = db.prepare("SELECT 1 AS connected").get() as {
+    connected: number;
+  };
+  const integrityResults = db.prepare("PRAGMA quick_check").all() as {
+    quick_check: string;
+  }[];
+  const tables = new Set(
+    (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as { name: string }[]
+    ).map((table) => table.name)
+  );
+  const requiredTables = [
+    "courses",
+    "enrollments",
+    "submissions",
+    "user_accounts",
+    "user_sessions",
+    "admin_audit_events",
+    "email_notifications",
+    "student_notices",
+    "assignment_drafts",
+  ];
+  const missingTables = requiredTables.filter((table) => !tables.has(table));
+  const activeAdmins = db
+    .prepare(
+      "SELECT COUNT(*) AS count FROM user_accounts WHERE role = ? AND active = 1"
+    )
+    .get("admin") as { count: number };
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const failedSignIns = db
+    .prepare(
+      "SELECT COUNT(*) AS count FROM admin_audit_events WHERE action = ? AND created_at >= ?"
+    )
+    .get("login_failed", since) as { count: number };
+  const failedEmails = db
+    .prepare(
+      "SELECT COUNT(*) AS count FROM email_notifications WHERE status = ? AND created_at >= ?"
+    )
+    .get("failed", since) as { count: number };
+  const aiConfigured = Boolean(getGeminiConfig().apiKey);
+  const emailConfigured = Boolean(
+    process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL
+  );
+  const integrityOk =
+    integrityResults.length > 0 &&
+    integrityResults.every((result) => result.quick_check === "ok");
+
+  return {
+    checkedAt: new Date().toISOString(),
+    checks: [
+      {
+        id: "database",
+        area: "Database connectivity",
+        status: connection.connected === 1 ? "ok" : "error",
+        message:
+          connection.connected === 1
+            ? "Read-only connection check passed."
+            : "The database did not return the expected connection result.",
+      },
+      {
+        id: "integrity",
+        area: "Database integrity",
+        status: integrityOk ? "ok" : "error",
+        message: integrityOk
+          ? "SQLite quick integrity check passed."
+          : "SQLite reported an integrity issue.",
+      },
+      {
+        id: "schema",
+        area: "Database schema",
+        status: missingTables.length ? "error" : "ok",
+        message: missingTables.length
+          ? `Required tables are missing: ${missingTables.join(", ")}.`
+          : "All required application tables are present.",
+      },
+      {
+        id: "authentication",
+        area: "Authentication",
+        status:
+          activeAdmins.count === 0
+            ? "error"
+            : failedSignIns.count
+              ? "warning"
+              : "ok",
+        message:
+          activeAdmins.count === 0
+            ? "No active administrator account is available."
+            : failedSignIns.count
+              ? `${failedSignIns.count} failed sign-in attempt(s) recorded in the last 24 hours.`
+              : "An active administrator is available; no failed sign-ins were recorded in the last 24 hours.",
+      },
+      {
+        id: "ai",
+        area: "AI provider",
+        status: aiConfigured ? "ok" : "warning",
+        message: aiConfigured
+          ? "Gemini is configured; the key value is not exposed."
+          : "Gemini is not configured; local AI fallback behavior is active.",
+      },
+      {
+        id: "email",
+        area: "Email delivery",
+        status: failedEmails.count || !emailConfigured ? "warning" : "ok",
+        message: failedEmails.count
+          ? `${failedEmails.count} email delivery failure(s) recorded in the last 24 hours.`
+          : emailConfigured
+            ? "Email provider configuration is present; no recent delivery failures were recorded."
+            : "Email delivery is not configured; account notifications will not be sent.",
+      },
+    ],
+  };
+}
+
+export function listStudentNotices(includeInactive = false): StudentNotice[] {
+  const db = getDb();
+  const rows = (includeInactive
+    ? db
+        .prepare(
+          "SELECT id, title, body, priority, created_by_email, created_at, expires_at, active FROM student_notices ORDER BY created_at DESC"
+        )
+        .all()
+    : db
+        .prepare(
+          "SELECT id, title, body, priority, created_by_email, created_at, expires_at, active FROM student_notices WHERE active = 1 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at DESC"
+        )
+        .all(new Date().toISOString().slice(0, 10))) as {
+    id: string;
+    title: string;
+    body: string;
+    priority: StudentNotice["priority"];
+    created_by_email: string;
+    created_at: string;
+    expires_at: string | null;
+    active: number;
+  }[];
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    priority: row.priority,
+    createdByEmail: row.created_by_email,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    active: row.active === 1,
+  }));
+}
+
+export function createStudentNotice(notice: StudentNotice) {
+  getDb()
+    .prepare(
+      "INSERT INTO student_notices (id, title, body, priority, created_by_email, created_at, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    .run(
+      notice.id,
+      notice.title,
+      notice.body,
+      notice.priority,
+      notice.createdByEmail,
+      notice.createdAt,
+      notice.expiresAt,
+      notice.active ? 1 : 0
+    );
+}
+
+export function setStudentNoticeActive(id: string, active: boolean) {
+  return getDb()
+    .prepare("UPDATE student_notices SET active = ? WHERE id = ?")
+    .run(active ? 1 : 0, id).changes > 0;
+}
+
+export function getAssignmentDrafts(studentId: string): AssignmentDraft[] {
+  const rows = getDb()
+    .prepare(
+      "SELECT course_id, lesson_id, content, updated_at FROM assignment_drafts WHERE student_id = ? ORDER BY updated_at DESC"
+    )
+    .all(studentId) as {
+    course_id: string;
+    lesson_id: string;
+    content: string;
+    updated_at: string;
+  }[];
+  return rows.map((row) => ({
+    courseId: row.course_id,
+    lessonId: row.lesson_id,
+    content: row.content,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export function isStudentEnrolledInCourse(courseId: string, studentId: string) {
+  return Boolean(
+    getDb()
+      .prepare(
+        "SELECT 1 FROM enrollments WHERE course_id = ? AND student_id = ?"
+      )
+      .get(courseId, studentId)
+  );
+}
+
+export function saveAssignmentDraft(
+  studentId: string,
+  courseId: string,
+  lessonId: string,
+  content: string
+) {
+  getDb()
+    .prepare(
+      `INSERT INTO assignment_drafts (student_id, course_id, lesson_id, content, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(student_id, course_id, lesson_id) DO UPDATE
+       SET content = excluded.content, updated_at = excluded.updated_at`
+    )
+    .run(studentId, courseId, lessonId, content, new Date().toISOString());
+}
+
+export function deleteAssignmentDraft(
+  studentId: string,
+  courseId: string,
+  lessonId: string
+) {
+  getDb()
+    .prepare(
+      "DELETE FROM assignment_drafts WHERE student_id = ? AND course_id = ? AND lesson_id = ?"
+    )
+    .run(studentId, courseId, lessonId);
 }
 
 export function recordAdminAuditEvent(input: {
@@ -386,6 +637,10 @@ export function getAllLmsState(
       data_json: string;
     }[]
   ).map((r) => JSON.parse(r.data_json) as Announcement);
+  const studentNotices =
+    currentUser.role === "student" ? listStudentNotices() : [];
+  const assignmentDrafts =
+    currentUser.role === "student" ? getAssignmentDrafts(currentUser.id) : [];
 
   const loginEvents = (
     db.prepare("SELECT data_json FROM login_events").all() as {
@@ -416,6 +671,8 @@ export function getAllLmsState(
     confusionSignals,
     discussions,
     announcements,
+    studentNotices,
+    assignmentDrafts,
     loginEvents,
     lessonActivities,
     activeStudent: currentUser,

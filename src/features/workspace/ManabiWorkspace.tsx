@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   Award,
   BookOpen,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type {
   Announcement,
+  AssignmentDraft,
   ConfusionSignal,
   Course,
   DiscussionPost,
@@ -22,6 +23,7 @@ import type {
   LessonActivity,
   LoginEvent,
   Submission,
+  StudentNotice,
   UserRole,
 } from "@/types/lms";
 import CourseCatalog from "@/features/workspace/CourseCatalog";
@@ -37,6 +39,8 @@ export interface LmsStatePayload {
   confusionSignals: ConfusionSignal[];
   discussions: DiscussionPost[];
   announcements: Announcement[];
+  studentNotices: StudentNotice[];
+  assignmentDrafts: AssignmentDraft[];
   loginEvents: LoginEvent[];
   lessonActivities: LessonActivity[];
   activeStudent: { id: string; name: string; email: string };
@@ -103,7 +107,7 @@ export default function ManabiWorkspace({
     }
   }
 
-  async function runAction(payload: Record<string, unknown>) {
+  const runAction = useCallback(async (payload: Record<string, unknown>) => {
     const res = await fetch("/api/state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -121,7 +125,7 @@ export default function ManabiWorkspace({
       setState(data as unknown as LmsStatePayload);
     }
     return data;
-  }
+  }, []);
 
   function openCourse(courseId: string, lessonId?: string) {
     const c = state.courses.find((x) => x.id === courseId);
@@ -358,6 +362,8 @@ export default function ManabiWorkspace({
               lessonActivities={state.lessonActivities.filter(
                 (activity) => activity.userId === state.activeStudent.id
               )}
+              studentNotices={state.studentNotices}
+              assignmentDrafts={state.assignmentDrafts}
               onOpenCourse={openCourse}
               onOpenCatalog={() => setNav("catalog")}
             />
@@ -380,10 +386,12 @@ export default function ManabiWorkspace({
           {nav === "course" && activeCourse && (
             <CoursePlayer
               course={activeCourse}
+              studentId={state.activeStudent.id}
               enrollment={studentEnrollments.find(
                 (e) => e.courseId === activeCourse.id
               )}
               submissions={studentSubmissions}
+              assignmentDrafts={state.assignmentDrafts}
               discussions={state.discussions.filter(
                 (d) => d.courseId === activeCourse.id
               )}

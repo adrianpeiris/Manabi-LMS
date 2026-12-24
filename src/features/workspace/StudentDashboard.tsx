@@ -12,13 +12,16 @@ import {
   LogIn,
   PlayCircle,
   Sparkles,
+  Megaphone,
 } from "lucide-react";
 import type {
   Announcement,
+  AssignmentDraft,
   Course,
   Enrollment,
   LessonActivity,
   LoginEvent,
+  StudentNotice,
   Submission,
 } from "@/types/lms";
 
@@ -28,6 +31,8 @@ interface StudentDashboardProps {
   enrollments: Enrollment[];
   submissions: Submission[];
   announcements: Announcement[];
+  studentNotices: StudentNotice[];
+  assignmentDrafts: AssignmentDraft[];
   loginEvents: LoginEvent[];
   lessonActivities: LessonActivity[];
   onOpenCourse: (courseId: string, lessonId?: string) => void;
@@ -40,6 +45,8 @@ export default function StudentDashboard({
   enrollments,
   submissions,
   announcements,
+  studentNotices,
+  assignmentDrafts,
   loginEvents,
   lessonActivities,
   onOpenCourse,
@@ -49,18 +56,28 @@ export default function StudentDashboard({
     enrollments.some((e) => e.courseId === c.id)
   );
 
-  // Upcoming unsubmitted deadlines
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const enrolledCourseIds = new Set(enrolledCourses.map((course) => course.id));
+  const visibleAnnouncements = announcements.filter((announcement) =>
+    enrolledCourseIds.has(announcement.courseId)
+  );
+
+  // Show only open work; overdue items remain visible and are prioritized first.
   const upcomingDeadlines = enrolledCourses
     .flatMap((c) =>
       c.modules.flatMap((m) =>
         m.lessons
           .filter((l) => l.dueDate)
           .map((l) => {
-            const sub = submissions.find((s) => s.lessonId === l.id);
+            const sub = submissions.find(
+              (s) => s.courseId === c.id && s.lessonId === l.id
+            );
             return { course: c, lesson: l, submission: sub };
           })
       )
     )
+    .filter(({ submission }) => !submission)
     .sort((a, b) =>
       (a.lesson.dueDate ?? "").localeCompare(b.lesson.dueDate ?? "")
     );
@@ -79,10 +96,20 @@ export default function StudentDashboard({
             )) *
             100
         )
-      : 100;
+      : null;
+  const nextDeliverable = upcomingDeadlines[0];
 
   const totalCompleted = enrollments.reduce(
-    (acc, e) => acc + e.completedLessonIds.length,
+    (total, enrollment) => {
+      const course = courses.find((item) => item.id === enrollment.courseId);
+      const completed = new Set(enrollment.completedLessonIds);
+      return (
+        total +
+        (course?.modules
+          .flatMap((module) => module.lessons)
+          .filter((lesson) => completed.has(lesson.id)).length ?? 0)
+      );
+    },
     0
   );
 
@@ -136,22 +163,68 @@ export default function StudentDashboard({
             Current Grade Average
           </div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900">{avgPct}%</span>
+            <span className="text-2xl font-bold text-slate-900">
+              {avgPct === null ? "—" : `${avgPct}%`}
+            </span>
             <Award className="h-4 w-4 text-indigo-600" />
           </div>
+          {avgPct === null && (
+            <p className="mt-1 text-[11px] text-slate-500">No graded work yet</p>
+          )}
         </div>
         <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500">
-            Upcoming Deliverables
+            Open Deliverables
           </div>
           <div className="mt-1 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-slate-900">
-              {upcomingDeadlines.filter((u) => !u.submission).length}
+              {upcomingDeadlines.length}
             </span>
             <Clock className="h-4 w-4 text-amber-600" />
           </div>
         </div>
       </div>
+
+      {studentNotices.length > 0 && (
+        <section aria-label="Notices for students" className="space-y-2">
+          {studentNotices.map((notice) => (
+            <article
+              key={notice.id}
+              className={`flex items-start gap-3 rounded-xl border p-4 ${
+                notice.priority === "important"
+                  ? "border-amber-300 bg-amber-50"
+                  : "border-blue-200 bg-blue-50"
+              }`}
+            >
+              <Megaphone
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  notice.priority === "important"
+                    ? "text-amber-700"
+                    : "text-blue-700"
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    {notice.title}
+                  </h2>
+                  {notice.priority === "important" && (
+                    <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                      Important
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                  {notice.body}
+                </p>
+                <p className="mt-2 text-[10px] text-slate-500">
+                  Published {new Date(notice.createdAt).toLocaleDateString()}
+                </p>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
 
       {/* Main Grid: Enrolled Courses + Deadlines & Announcements */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -181,15 +254,33 @@ export default function StudentDashboard({
               {enrolledCourses.map((course) => {
                 const enr = enrollments.find((e) => e.courseId === course.id)!;
                 const allLessons = course.modules.flatMap((m) => m.lessons);
-                const doneCount = enr.completedLessonIds.length;
+                const completed = new Set(enr.completedLessonIds);
+                const doneCount = allLessons.filter((lesson) =>
+                  completed.has(lesson.id)
+                ).length;
                 const pct =
                   allLessons.length > 0
-                    ? Math.round((doneCount / allLessons.length) * 100)
+                    ? Math.min(
+                        100,
+                        Math.round((doneCount / allLessons.length) * 100)
+                      )
                     : 0;
+                const savedDraft = assignmentDrafts.find(
+                  (draft) =>
+                    draft.courseId === course.id &&
+                    draft.content.trim().length > 0 &&
+                    allLessons.some(
+                      (lesson) =>
+                        lesson.id === draft.lessonId && lesson.type === "assignment"
+                    )
+                );
                 const nextLesson =
+                  (savedDraft &&
+                    allLessons.find((lesson) => lesson.id === savedDraft.lessonId)) ??
                   allLessons.find(
-                    (l) => !enr.completedLessonIds.includes(l.id)
-                  ) ?? allLessons[0];
+                    (lesson) => !enr.completedLessonIds.includes(lesson.id)
+                  ) ??
+                  allLessons[0];
 
                 return (
                   <div
@@ -239,7 +330,11 @@ export default function StudentDashboard({
                           className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-600 transition cursor-pointer"
                         >
                           <span>
-                            {pct === 100 ? "Review Course" : "Continue Learning"}
+                            {savedDraft
+                              ? "Resume Saved Draft"
+                              : pct === 100
+                                ? "Review Course"
+                                : "Continue Learning"}
                           </span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </button>
@@ -310,9 +405,13 @@ export default function StudentDashboard({
                 Manabi AI Study Focus
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                {upcomingDeadlines.find((u) => !u.submission)
-                  ? `Recommended next step: complete "${upcomingDeadlines.find((u) => !u.submission)?.lesson.title}" in ${upcomingDeadlines.find((u) => !u.submission)?.course.code}. Use the Pre-Flight AI Rubric Coach before submitting to maximize your score.`
-                  : "All scheduled deliverables are submitted! Revisit any reading lesson and click 'I'm lost here' on tricky paragraphs to deepen mastery."}
+                {nextDeliverable
+                  ? `Recommended next step: ${
+                      (nextDeliverable.lesson.dueDate ?? "") < today
+                        ? "submit overdue work for"
+                        : "work on"
+                    } "${nextDeliverable.lesson.title}" in ${nextDeliverable.course.code}. Use the Pre-Flight AI Rubric Coach before submitting.`
+                  : "No open scheduled deliverables. Revisit a reading lesson or continue a saved assignment draft to deepen your mastery."}
               </p>
             </div>
           </div>
@@ -329,7 +428,10 @@ export default function StudentDashboard({
               </h3>
             </div>
             <div className="space-y-2">
-              {upcomingDeadlines.slice(0, 5).map(({ course, lesson, submission }) => (
+              {upcomingDeadlines.slice(0, 5).map(({ course, lesson }) => {
+                const isOverdue = (lesson.dueDate ?? "") < today;
+                const isDueToday = lesson.dueDate === today;
+                return (
                 <button
                   key={lesson.id}
                   onClick={() => onOpenCourse(course.id, lesson.id)}
@@ -340,22 +442,32 @@ export default function StudentDashboard({
                       {course.code}
                     </span>
                     <span
-                      className={`font-medium ${
-                        submission ? "text-emerald-700" : "text-amber-700"
+                      className={`font-semibold ${
+                        isOverdue
+                          ? "text-rose-700"
+                          : isDueToday
+                            ? "text-amber-700"
+                            : "text-slate-600"
                       }`}
                     >
-                      {submission
-                        ? submission.status === "graded"
-                          ? `Graded: ${submission.score}/${submission.maxPoints}`
-                          : "Submitted"
-                        : `Due ${lesson.dueDate}`}
+                      {isOverdue
+                        ? `Overdue · Due ${lesson.dueDate}`
+                        : isDueToday
+                          ? "Due today"
+                          : `Due ${lesson.dueDate}`}
                     </span>
                   </div>
                   <p className="mt-1 text-xs font-semibold text-slate-800 truncate">
                     {lesson.title}
                   </p>
                 </button>
-              ))}
+                );
+              })}
+              {upcomingDeadlines.length === 0 && (
+                <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
+                  No open deadlines. You’re all caught up.
+                </p>
+              )}
             </div>
           </div>
 
@@ -368,7 +480,7 @@ export default function StudentDashboard({
               </h3>
             </div>
             <div className="space-y-2.5">
-              {announcements.slice(0, 4).map((ann) => (
+              {visibleAnnouncements.slice(0, 4).map((ann) => (
                 <div
                   key={ann.id}
                   className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1"
@@ -385,6 +497,11 @@ export default function StudentDashboard({
                   </p>
                 </div>
               ))}
+              {visibleAnnouncements.length === 0 && (
+                <p className="text-xs text-slate-500">
+                  No announcements for your enrolled courses.
+                </p>
+              )}
             </div>
           </div>
         </div>

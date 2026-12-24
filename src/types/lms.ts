@@ -41,6 +41,38 @@ export interface EmailNotification {
   createdAt: string;
 }
 
+export interface StudentNotice {
+  id: string;
+  title: string;
+  body: string;
+  priority: "normal" | "important";
+  createdAt: string;
+  createdByEmail: string;
+  expiresAt: string | null;
+  active: boolean;
+}
+
+export interface AssignmentDraft {
+  courseId: string;
+  lessonId: string;
+  content: string;
+  updatedAt: string;
+}
+
+export type SystemDiagnosticStatus = "ok" | "warning" | "error";
+
+export interface SystemDiagnosticCheck {
+  id: string;
+  area: string;
+  status: SystemDiagnosticStatus;
+  message: string;
+}
+
+export interface SystemDiagnostics {
+  checkedAt: string;
+  checks: SystemDiagnosticCheck[];
+}
+
 export type LessonType = "reading" | "quiz" | "assignment" | "oral_defense";
 
 export interface QuizQuestion {
@@ -272,6 +304,8 @@ export interface LmsStatePayload {
   confusionSignals: ConfusionSignal[];
   discussions: DiscussionPost[];
   announcements: Announcement[];
+  studentNotices: StudentNotice[];
+  assignmentDrafts: AssignmentDraft[];
   loginEvents: LoginEvent[];
   lessonActivities: LessonActivity[];
   aiConfigured: boolean;

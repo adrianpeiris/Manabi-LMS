@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Award,
@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type {
+  AssignmentDraft,
   Course,
   DiscussionPost,
   Enrollment,
@@ -27,8 +28,10 @@ import type {
 
 interface CoursePlayerProps {
   course: Course;
+  studentId: string;
   enrollment?: Enrollment;
   submissions: Submission[];
+  assignmentDrafts: AssignmentDraft[];
   discussions: DiscussionPost[];
   activeLessonId: string;
   onSelectLesson: (lessonId: string) => void;
@@ -40,8 +43,10 @@ type CourseTab = "content" | "discussions" | "grades";
 
 export default function CoursePlayer({
   course,
+  studentId,
   enrollment,
   submissions,
+  assignmentDrafts,
   discussions,
   activeLessonId,
   onSelectLesson,
@@ -67,6 +72,9 @@ export default function CoursePlayer({
 
   // Assignment + Pre-Flight AI Coach state
   const [draft, setDraft] = useState("");
+  const [draftTouched, setDraftTouched] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
+  const [draftSaveError, setDraftSaveError] = useState("");
   const [preflight, setPreflight] = useState<PreFlightCoachResult | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -87,19 +95,66 @@ export default function CoursePlayer({
     allLessons.find((l) => l.id === activeLessonId) ?? allLessons[0];
   const completedSet = new Set(enrollment?.completedLessonIds ?? []);
   const existingSubmission = submissions.find(
-    (s) => s.lessonId === activeLesson?.id
+    (s) => s.courseId === course.id && s.lessonId === activeLesson?.id
   );
+  const existingDraft = assignmentDrafts.find(
+    (item) => item.courseId === course.id && item.lessonId === activeLesson?.id
+  );
+  const lessonKey = `${course.id}:${activeLesson?.id ?? ""}`;
+  const initializedLessonKey = useRef("");
 
   useEffect(() => {
+    if (!activeLesson || initializedLessonKey.current === lessonKey) return;
+    initializedLessonKey.current = lessonKey;
     setActiveLensSectionId(null);
     setLensResult(null);
     setQuizAnswers({});
     setQuizFeedback(null);
     setPreflight(null);
     setOralResult(null);
-    setDraft(existingSubmission?.content ?? "");
+    setDraft(existingDraft?.content ?? existingSubmission?.content ?? "");
+    setDraftTouched(false);
+    setDraftSaved(Boolean(existingDraft?.content));
+    setDraftSaveError("");
     setOralText("");
-  }, [activeLesson?.id, existingSubmission?.content]);
+  }, [
+    activeLesson,
+    existingDraft?.content,
+    existingSubmission?.content,
+    lessonKey,
+  ]);
+
+  useEffect(() => {
+    if (!draftTouched || activeLesson?.type !== "assignment") return;
+    let cancelled = false;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const result = await onAction({
+          action: "save_assignment_draft",
+          courseId: course.id,
+          lessonId: activeLesson.id,
+          content: draft,
+        });
+        if (cancelled) return;
+        if (typeof result.error === "string") {
+          setDraftSaveError(result.error);
+          setDraftSaved(false);
+          return;
+        }
+        setDraftSaveError("");
+        setDraftSaved(Boolean(draft.trim()));
+      } catch {
+        if (!cancelled) {
+          setDraftSaveError("Could not save this draft. Check your connection and try again.");
+          setDraftSaved(false);
+        }
+      }
+    }, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [activeLesson?.id, activeLesson?.type, course.id, draft, draftTouched, lessonKey, onAction]);
 
   async function handleConfusionLens(
     sectionId: string,
@@ -182,12 +237,17 @@ export default function CoursePlayer({
     if (!activeLesson || !draft.trim()) return;
     setSubmitting(true);
     try {
-      await onAction({
+      const result = await onAction({
         action: "submit_assignment",
         courseId: course.id,
         lessonId: activeLesson.id,
         content: draft,
       });
+      if (Array.isArray(result.courses)) {
+        setDraftTouched(false);
+        setDraftSaved(false);
+        setDraftSaveError("");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -641,11 +701,29 @@ export default function CoursePlayer({
                       </label>
                       <textarea
                         rows={6}
+                        maxLength={50000}
                         value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
+                        onChange={(e) => {
+                          setDraft(e.target.value);
+                          setDraftTouched(true);
+                          setDraftSaved(false);
+                        }}
                         placeholder="Write your technical response here. You can run the AI Pre-Flight Rubric Coach before submitting..."
                         className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 focus:outline-none focus:border-blue-500"
                       />
+                      <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
+                        <span>
+                          {draft.trim() ? draft.trim().split(/\s+/).length : 0} words
+                        </span>
+                        <span role={draftSaveError ? "alert" : "status"}>
+                          {draftSaveError ||
+                            (draftSaved
+                              ? "Draft saved to your account"
+                              : draftTouched
+                                ? "Saving draft…"
+                                : "Drafts save automatically as you write")}
+                        </span>
+                      </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
