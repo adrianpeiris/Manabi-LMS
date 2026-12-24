@@ -480,6 +480,7 @@ export default function ManabiWorkspace({
               enrollments={state.enrollments}
               submissions={state.submissions}
               confusionSignals={state.confusionSignals}
+              lessonActivities={state.lessonActivities}
               onAction={runAction}
               onStateSync={syncFromUnknown}
             />

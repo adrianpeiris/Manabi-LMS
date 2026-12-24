@@ -2,14 +2,19 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   BookPlus,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Flame,
+  GraduationCap,
   Megaphone,
+  Search,
   Sparkles,
+  TrendingUp,
   Users,
 } from "lucide-react";
 import type {
@@ -17,6 +22,7 @@ import type {
   ConfusionSignal,
   Course,
   Enrollment,
+  LessonActivity,
   LessonType,
   RubricCriterion,
   RubricScore,
@@ -28,21 +34,39 @@ interface InstructorStudioProps {
   enrollments: Enrollment[];
   submissions: Submission[];
   confusionSignals: ConfusionSignal[];
+  lessonActivities: LessonActivity[];
   onAction: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>;
   onStateSync: (state: Record<string, unknown>) => void;
 }
 
-type StudioTab = "grading" | "heatmap" | "builder";
+type StudioTab = "overview" | "grading" | "assignments" | "heatmap" | "builder";
+
+function averageGradePercent(submissions: Submission[]): number | null {
+  const scores = submissions.flatMap((submission) =>
+    submission.score !== null && submission.maxPoints > 0
+      ? [submission.score / submission.maxPoints]
+      : []
+  );
+  return scores.length
+    ? Math.round(
+        (scores.reduce((total, score) => total + score, 0) / scores.length) * 100
+      )
+    : null;
+}
 
 export default function InstructorStudio({
   courses,
   enrollments,
   submissions,
   confusionSignals,
+  lessonActivities,
   onAction,
   onStateSync,
 }: InstructorStudioProps) {
-  const [tab, setTab] = useState<StudioTab>("grading");
+  const [tab, setTab] = useState<StudioTab>("overview");
+  const [submissionCourseFilter, setSubmissionCourseFilter] = useState("all");
+  const [submissionStatusFilter, setSubmissionStatusFilter] = useState("all");
+  const [submissionQuery, setSubmissionQuery] = useState("");
 
   // Grading state
   const [selectedSubId, setSelectedSubId] = useState<string>(
@@ -68,6 +92,7 @@ export default function InstructorStudio({
   const [lessonTitle, setLessonTitle] = useState("");
   const [lessonType, setLessonType] = useState<LessonType>("reading");
   const [lessonContent, setLessonContent] = useState("");
+  const [assignmentDueDate, setAssignmentDueDate] = useState("");
   const [rubricDraft, setRubricDraft] = useState<RubricCriterion[]>([
     {
       id: "instructor-rubric-1",
@@ -103,10 +128,110 @@ export default function InstructorStudio({
   const [annBody, setAnnBody] = useState("");
 
   const detailCourse = courses.find((course) => course.id === detailCourseId);
+  const visibleSubmissions = submissions.filter((submission) => {
+    const matchesCourse =
+      submissionCourseFilter === "all" ||
+      submission.courseId === submissionCourseFilter;
+    const matchesStatus =
+      submissionStatusFilter === "all" ||
+      submission.status === submissionStatusFilter;
+    const query = submissionQuery.trim().toLowerCase();
+    const matchesQuery =
+      !query ||
+      submission.studentName.toLowerCase().includes(query) ||
+      submission.lessonTitle.toLowerCase().includes(query);
+    return matchesCourse && matchesStatus && matchesQuery;
+  });
   const selectedSub =
-    submissions.find((s) => s.id === selectedSubId) ?? submissions[0];
+    visibleSubmissions.find((s) => s.id === selectedSubId) ??
+    visibleSubmissions[0];
 
   const pendingCount = submissions.filter((s) => s.status === "pending").length;
+  const learnerCount = new Set(enrollments.map((enrollment) => enrollment.studentId)).size;
+  const averageProgress = enrollments.length
+    ? Math.round(
+        enrollments.reduce((total, enrollment) => {
+          const course = courses.find((item) => item.id === enrollment.courseId);
+          const lessonCount =
+            course?.modules.reduce((count, module) => count + module.lessons.length, 0) ?? 0;
+          return total +
+            (lessonCount
+              ? Math.min(
+                  100,
+                  (enrollment.completedLessonIds.length / lessonCount) * 100
+                )
+              : 0);
+        }, 0) / enrollments.length
+      )
+    : 0;
+  const averageGrade = averageGradePercent(
+    submissions.filter((submission) => submission.status === "graded")
+  );
+  const courseMetrics = courses.map((course) => {
+    const courseEnrollments = enrollments.filter(
+      (enrollment) => enrollment.courseId === course.id
+    );
+    const courseSubmissions = submissions.filter(
+      (submission) => submission.courseId === course.id
+    );
+    const lessonCount = course.modules.reduce(
+      (count, module) => count + module.lessons.length,
+      0
+    );
+    const progress = courseEnrollments.length
+      ? Math.round(
+          courseEnrollments.reduce(
+            (total, enrollment) =>
+              total +
+              (lessonCount
+                ? Math.min(
+                  100,
+                  (enrollment.completedLessonIds.length / lessonCount) * 100
+                )
+                : 0),
+            0
+          ) / courseEnrollments.length
+        )
+      : 0;
+    const grade = averageGradePercent(
+      courseSubmissions.filter((submission) => submission.status === "graded")
+    );
+    return {
+      course,
+      learners: courseEnrollments.length,
+      progress,
+      grade,
+      pending: courseSubmissions.filter((submission) => submission.status === "pending")
+        .length,
+    };
+  });
+  const recentActivities = [...lessonActivities]
+    .sort(
+      (first, second) =>
+        new Date(second.timestamp).getTime() - new Date(first.timestamp).getTime()
+    )
+    .slice(0, 5);
+  const assignments = courses.flatMap((course) =>
+    course.modules.flatMap((module) =>
+      module.lessons
+        .filter((lesson) => lesson.type === "assignment")
+        .map((lesson) => {
+          const assignmentSubmissions = submissions.filter(
+            (submission) =>
+              submission.courseId === course.id && submission.lessonId === lesson.id
+          );
+          return {
+            course,
+            module,
+            lesson,
+            submitted: assignmentSubmissions.length,
+            pending: assignmentSubmissions.filter(
+              (submission) => submission.status === "pending"
+            ).length,
+          };
+        })
+    )
+  );
 
   useEffect(() => {
     setCourseDescription(detailCourse?.description ?? "");
@@ -115,6 +240,26 @@ export default function InstructorStudio({
     setEstimatedHours(String(detailCourse?.estimatedHours ?? ""));
     setTargetAudience(detailCourse?.targetAudience ?? "");
   }, [detailCourseId, courses, detailCourse]);
+
+  useEffect(() => {
+    if (!selectedSub) {
+      setGradeScore("");
+      setGradeFeedback("");
+      setDraftRubric(undefined);
+      return;
+    }
+    setGradeScore(
+      selectedSub.score !== null
+        ? String(selectedSub.score)
+        : selectedSub.aiSuggestedScore !== undefined
+        ? String(selectedSub.aiSuggestedScore)
+        : ""
+    );
+    setGradeFeedback(
+      selectedSub.instructorFeedback || selectedSub.aiSuggestedFeedback || ""
+    );
+    setDraftRubric(selectedSub.rubricBreakdown ?? selectedSub.aiSuggestedRubric);
+  }, [selectedSub]);
 
   async function runAiCoGrader(subId: string) {
     setAiGrading(true);
@@ -193,9 +338,11 @@ export default function InstructorStudio({
       type: lessonType,
       content: lessonContent,
       rubric,
+      dueDate: lessonType === "assignment" ? assignmentDueDate || undefined : undefined,
     });
     setLessonTitle("");
     setLessonContent("");
+    setAssignmentDueDate("");
   }
 
   async function handleSaveCourseDetails(e: React.FormEvent) {
@@ -250,6 +397,17 @@ export default function InstructorStudio({
 
         <div className="flex flex-wrap gap-1.5 rounded-xl bg-white border border-slate-200 p-1 shadow-xs">
           <button
+            onClick={() => setTab("overview")}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+              tab === "overview"
+                ? "bg-slate-900 text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Overview
+          </button>
+          <button
             onClick={() => setTab("grading")}
             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
               tab === "grading"
@@ -258,7 +416,18 @@ export default function InstructorStudio({
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
-            Grading Queue ({pendingCount} pending)
+            Submissions ({pendingCount} pending)
+          </button>
+          <button
+            onClick={() => setTab("assignments")}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+              tab === "assignments"
+                ? "bg-emerald-600 text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            Assignments ({assignments.length})
           </button>
           <button
             onClick={() => setTab("heatmap")}
@@ -285,16 +454,306 @@ export default function InstructorStudio({
         </div>
       </div>
 
+      {tab === "overview" && (
+        <div className="space-y-5">
+          <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              {
+                label: "Teaching courses",
+                value: courses.length,
+                note: "Courses in your workspace",
+                icon: BookOpen,
+                color: "text-blue-700 bg-blue-50",
+              },
+              {
+                label: "Enrolled learners",
+                value: learnerCount,
+                note: `${enrollments.length} course enrollments`,
+                icon: Users,
+                color: "text-indigo-700 bg-indigo-50",
+              },
+              {
+                label: "Awaiting review",
+                value: pendingCount,
+                note: "Submissions to grade",
+                icon: ClipboardCheck,
+                color: "text-amber-700 bg-amber-50",
+              },
+              {
+                label: "Average progress",
+                value: `${averageProgress}%`,
+                note:
+                  averageGrade === null
+                    ? "No graded work yet"
+                    : `${averageGrade}% average graded score`,
+                icon: TrendingUp,
+                color: "text-emerald-700 bg-emerald-50",
+              },
+            ].map((metric) => (
+              <article
+                key={metric.label}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">
+                      {metric.label}
+                    </p>
+                    <p className="mt-1 text-2xl font-bold text-slate-900">
+                      {metric.value}
+                    </p>
+                  </div>
+                  <span className={`rounded-lg p-2 ${metric.color}`}>
+                    <metric.icon className="h-4 w-4" />
+                  </span>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">{metric.note}</p>
+              </article>
+            ))}
+          </section>
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
+            <section className="xl:col-span-3 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Course performance
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Learner progress, graded work, and review workload
+                  </p>
+                </div>
+                <GraduationCap className="h-4 w-4 text-blue-600" />
+              </div>
+              {courseMetrics.length ? (
+                <div className="divide-y divide-slate-100">
+                  {courseMetrics.map(({ course, learners, progress, grade, pending }) => (
+                    <article key={course.id} className="space-y-2.5 px-4 py-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-slate-900">
+                            {course.code} · {course.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {learners} learners · {grade === null ? "No grades yet" : `${grade}% average score`}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setSubmissionCourseFilter(course.id);
+                            setSubmissionStatusFilter("all");
+                            setSubmissionQuery("");
+                            setTab("grading");
+                          }}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 cursor-pointer"
+                        >
+                          {pending} to review
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
+                          role="progressbar"
+                          aria-label={`${course.code} average learner progress`}
+                          aria-valuenow={progress}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className="h-full rounded-full bg-blue-600"
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                        <span className="w-10 text-right text-[11px] font-semibold text-slate-600">
+                          {progress}%
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="px-4 py-8 text-center text-xs text-slate-500">
+                  No courses are available yet.
+                </p>
+              )}
+            </section>
+
+            <section className="xl:col-span-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Recent learner activity
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Latest lesson opens, completions, and submissions
+                  </p>
+                </div>
+                <Activity className="h-4 w-4 text-emerald-600" />
+              </div>
+              {recentActivities.length ? (
+                <div className="divide-y divide-slate-100">
+                  {recentActivities.map((activity) => (
+                    <div key={activity.id} className="flex items-start gap-3 px-4 py-3">
+                      <span className="mt-0.5 rounded-full bg-emerald-50 p-1.5 text-emerald-700">
+                        <Activity className="h-3 w-3" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-800">
+                          <span className="font-semibold">{activity.userName}</span>{" "}
+                          {activity.action}{" "}
+                          <span className="font-semibold">{activity.lessonTitle}</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {activity.courseCode} · {activity.timestamp}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="px-4 py-8 text-center text-xs text-slate-500">
+                  Learner activity will appear here as students use their courses.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === "assignments" && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Assignment tracker
+              </h2>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Deadlines, rubric criteria, and submission review status across your courses
+              </p>
+            </div>
+            <button
+              onClick={() => setTab("builder")}
+              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            >
+              Create assignment
+            </button>
+          </div>
+          {assignments.length ? (
+            <div className="divide-y divide-slate-100">
+              {assignments.map(({ course, module, lesson, submitted, pending }) => {
+                const learnerCountForCourse = enrollments.filter(
+                  (enrollment) => enrollment.courseId === course.id
+                ).length;
+                const graded = submitted - pending;
+                return (
+                  <article
+                    key={lesson.id}
+                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-mono font-bold text-blue-700">
+                          {course.code}
+                        </span>
+                        <span className="text-[11px] text-slate-500">{module.title}</span>
+                      </div>
+                      <h3 className="mt-1 text-sm font-semibold text-slate-900">
+                        {lesson.title}
+                      </h3>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {lesson.dueDate ? `Due ${lesson.dueDate}` : "No deadline set"} ·{" "}
+                        {lesson.points ?? 0} points · {lesson.rubric?.length ?? 0} rubric criteria
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="text-right">
+                        <p className="text-xs font-semibold text-slate-800">
+                          {submitted}/{learnerCountForCourse} submitted
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {graded} graded · {pending} to review
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setSubmissionCourseFilter(course.id);
+                          setSubmissionStatusFilter("all");
+                          setSubmissionQuery(lesson.title);
+                          setTab("grading");
+                        }}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 cursor-pointer"
+                      >
+                        View work
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="px-4 py-10 text-center">
+              <ClipboardCheck className="mx-auto h-7 w-7 text-slate-300" />
+              <p className="mt-2 text-sm font-semibold text-slate-800">
+                No assignments have been created yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Build an assignment with a custom grading rubric to start collecting student work.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* TAB 1: GRADING QUEUE + AI RUBRIC CO-GRADER */}
       {tab === "grading" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Submission List */}
           <div className="lg:col-span-5 rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs h-fit">
-            <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 text-xs font-bold text-slate-800">
-              Student Submissions ({submissions.length})
+            <div className="space-y-2.5 bg-slate-50 border-b border-slate-200 px-4 py-3">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800">
+                <span>Student Submissions ({visibleSubmissions.length})</span>
+                <span className="font-medium text-amber-700">
+                  {pendingCount} pending
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={submissionCourseFilter}
+                  onChange={(event) => setSubmissionCourseFilter(event.target.value)}
+                  aria-label="Filter submissions by course"
+                  className="min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800"
+                >
+                  <option value="all">All courses</option>
+                  {courses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.code}: {course.title}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={submissionStatusFilter}
+                  onChange={(event) => setSubmissionStatusFilter(event.target.value)}
+                  aria-label="Filter submissions by grading status"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="pending">Needs grade</option>
+                  <option value="graded">Graded</option>
+                </select>
+                <label className="col-span-2 flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    value={submissionQuery}
+                    onChange={(event) => setSubmissionQuery(event.target.value)}
+                    placeholder="Search learner or assignment"
+                    aria-label="Search learner or assignment"
+                    className="min-w-0 flex-1 border-0 py-2 text-xs text-slate-800 outline-none"
+                  />
+                </label>
+              </div>
             </div>
             <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
-              {submissions.map((sub) => {
+              {visibleSubmissions.map((sub) => {
                 const active = sub.id === selectedSub?.id;
                 return (
                   <button
@@ -344,6 +803,11 @@ export default function InstructorStudio({
                   </button>
                 );
               })}
+              {!visibleSubmissions.length && (
+                <p className="px-4 py-8 text-center text-xs text-slate-500">
+                  No submissions match these filters.
+                </p>
+              )}
             </div>
           </div>
 
@@ -851,6 +1315,17 @@ export default function InstructorStudio({
                     <span className="text-xs font-bold text-indigo-800">
                       Total: {rubricTotal} pts
                     </span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Due date
+                    </label>
+                    <input
+                      type="date"
+                      value={assignmentDueDate}
+                      onChange={(event) => setAssignmentDueDate(event.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
                   </div>
 
                   {rubricDraft.map((criterion, index) => (
