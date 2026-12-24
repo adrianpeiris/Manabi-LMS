@@ -3,20 +3,26 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
+  AlertTriangle,
+  CheckCircle2,
   GraduationCap,
   Mail,
   LogOut,
+  Megaphone,
   Plus,
   RefreshCw,
   ShieldCheck,
   UserRound,
   Users,
+  XCircle,
 } from "lucide-react";
 import type {
   AdminAuditEvent,
   AuthUser,
   EmailNotification,
   ManagedUser,
+  SystemDiagnostics,
+  StudentNotice,
 } from "@/types/lms";
 
 async function readError(response: Response) {
@@ -34,9 +40,17 @@ export default function AdminDashboard({
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [events, setEvents] = useState<AdminAuditEvent[]>([]);
   const [notifications, setNotifications] = useState<EmailNotification[]>([]);
+  const [diagnostics, setDiagnostics] = useState<SystemDiagnostics | null>(null);
+  const [studentNotices, setStudentNotices] = useState<StudentNotice[]>([]);
   const [loading, setLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(true);
+  const [noticesLoading, setNoticesLoading] = useState(true);
+  const [diagnosticsError, setDiagnosticsError] = useState("");
+  const [noticesError, setNoticesError] = useState("");
+  const [noticesMessage, setNoticesMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [noticeSaving, setNoticeSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -73,10 +87,97 @@ export default function AdminDashboard({
     }
   }
 
+  async function loadDiagnostics() {
+    setDiagnosticsLoading(true);
+    setDiagnosticsError("");
+    try {
+      const response = await fetch("/api/admin/diagnostics", { cache: "no-store" });
+      if (!response.ok) throw new Error(await readError(response));
+      setDiagnostics((await response.json()) as SystemDiagnostics);
+    } catch (caught) {
+      setDiagnosticsError(
+        caught instanceof Error ? caught.message : "Unable to load system diagnostics."
+      );
+    } finally {
+      setDiagnosticsLoading(false);
+    }
+  }
+
+  async function loadStudentNotices() {
+    setNoticesLoading(true);
+    setNoticesError("");
+    try {
+      const response = await fetch("/api/admin/notices", { cache: "no-store" });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { notices: StudentNotice[] };
+      setStudentNotices(data.notices);
+    } catch (caught) {
+      setNoticesError(
+        caught instanceof Error ? caught.message : "Unable to load student notices."
+      );
+    } finally {
+      setNoticesLoading(false);
+    }
+  }
+
   useEffect(() => {
     void loadUsers();
     void loadActivity();
+    void loadDiagnostics();
+    void loadStudentNotices();
   }, []);
+
+  async function publishStudentNotice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNoticeSaving(true);
+    setNoticesError("");
+    setNoticesMessage("");
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    try {
+      const response = await fetch("/api/admin/notices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.get("title"),
+          body: formData.get("body"),
+          priority: formData.get("priority"),
+          expiresAt: formData.get("expiresAt"),
+        }),
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { notices: StudentNotice[] };
+      setStudentNotices(data.notices);
+      setNoticesMessage("Notice published to all student dashboards.");
+      form.reset();
+    } catch (caught) {
+      setNoticesError(
+        caught instanceof Error ? caught.message : "Unable to publish notice."
+      );
+    } finally {
+      setNoticeSaving(false);
+    }
+  }
+
+  async function setNoticePublished(notice: StudentNotice, active: boolean) {
+    setNoticesError("");
+    setNoticesMessage("");
+    try {
+      const response = await fetch("/api/admin/notices", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: notice.id, active }),
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const data = (await response.json()) as { notices: StudentNotice[] };
+      setStudentNotices(data.notices);
+      setNoticesMessage(active ? "Notice republished." : "Notice archived.");
+    } catch (caught) {
+      setNoticesError(
+        caught instanceof Error ? caught.message : "Unable to update notice."
+      );
+    }
+  }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -204,12 +305,18 @@ export default function AdminDashboard({
             <button
               type="button"
               onClick={() => {
-                void Promise.all([loadUsers(), loadActivity()]);
+                void Promise.all([loadUsers(), loadActivity(), loadDiagnostics()]);
               }}
-              disabled={loading || activityLoading}
+              disabled={loading || activityLoading || diagnosticsLoading || noticesLoading}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${activityLoading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${
+                  activityLoading || diagnosticsLoading || noticesLoading
+                    ? "animate-spin"
+                    : ""
+                }`}
+              />
               Refresh
             </button>
           </div>
@@ -255,6 +362,229 @@ export default function AdminDashboard({
             {notice}
           </p>
         )}
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-blue-700" />
+              <div>
+                <h2 className="font-semibold">System diagnostics</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Point-in-time, read-only checks. This is not a penetration test or continuous monitor.
+                </p>
+              </div>
+            </div>
+            {diagnostics && (
+              <p className="text-xs text-slate-500">
+                Checked {new Date(diagnostics.checkedAt).toLocaleString()}
+              </p>
+            )}
+          </div>
+          {diagnosticsLoading && !diagnostics ? (
+            <p className="px-5 py-6 text-sm text-slate-500">
+              Checking database, authentication, AI, and email configuration…
+            </p>
+          ) : diagnosticsError && !diagnostics ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-5">
+              <p role="alert" className="text-sm text-red-700">
+                Diagnostics could not be loaded: {diagnosticsError}
+              </p>
+              <button
+                onClick={() => void loadDiagnostics()}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Retry checks
+              </button>
+            </div>
+          ) : (
+            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+              {diagnostics?.checks.map((check) => {
+                const StatusIcon =
+                  check.status === "ok"
+                    ? CheckCircle2
+                    : check.status === "warning"
+                      ? AlertTriangle
+                      : XCircle;
+                const statusStyle =
+                  check.status === "ok"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : check.status === "warning"
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-red-200 bg-red-50 text-red-800";
+                return (
+                  <article
+                    key={check.id}
+                    className={`rounded-xl border p-4 ${statusStyle}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <StatusIcon className="h-4 w-4 shrink-0" />
+                      <h3 className="text-sm font-semibold">{check.area}</h3>
+                      <span className="ml-auto text-[10px] font-bold uppercase">
+                        {check.status}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-5">{check.message}</p>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          {diagnosticsError && diagnostics && (
+            <p
+              role="alert"
+              className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900"
+            >
+              Refresh failed: {diagnosticsError}. Showing the last successful checks.
+            </p>
+          )}
+        </section>
+
+        <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+          <form
+            onSubmit={publishStudentNotice}
+            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+          >
+            <div className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-blue-700" />
+              <h2 className="font-semibold">Publish student notice</h2>
+            </div>
+            <p className="text-xs leading-5 text-slate-500">
+              Broadcast a notice to every active student dashboard. Important notices are highlighted.
+            </p>
+            <label className="block text-sm font-medium text-slate-700">
+              Title
+              <input
+                name="title"
+                required
+                minLength={2}
+                maxLength={140}
+                className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">
+              Message
+              <textarea
+                name="body"
+                required
+                maxLength={4000}
+                rows={4}
+                className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Priority
+                <select
+                  name="priority"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500"
+                >
+                  <option value="normal">Standard</option>
+                  <option value="important">Important</option>
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Optional expiry date
+                <input
+                  name="expiresAt"
+                  type="date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-blue-500"
+                />
+              </label>
+            </div>
+            {noticesError && (
+              <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+                {noticesError}
+              </p>
+            )}
+            {noticesMessage && (
+              <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                {noticesMessage}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={noticeSaving}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+            >
+              <Megaphone className="h-4 w-4" />
+              {noticeSaving ? "Publishing…" : "Publish to students"}
+            </button>
+          </form>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h2 className="font-semibold">Published notices</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Archive notices to remove them from student dashboards.
+              </p>
+            </div>
+            {noticesLoading ? (
+              <p className="px-5 py-6 text-sm text-slate-500">Loading notices…</p>
+            ) : studentNotices.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-slate-500">
+                No notices have been published.
+              </p>
+            ) : (
+              <ul className="max-h-[34rem] divide-y divide-slate-100 overflow-y-auto">
+                {studentNotices.map((studentNotice) => {
+                  const expired =
+                    studentNotice.expiresAt !== null &&
+                    studentNotice.expiresAt < new Date().toISOString().slice(0, 10);
+                  const published = studentNotice.active && !expired;
+                  return (
+                    <li key={studentNotice.id} className="space-y-2 px-5 py-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-semibold text-slate-900">
+                              {studentNotice.title}
+                            </h3>
+                            {studentNotice.priority === "important" && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                                Important
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                            {studentNotice.body}
+                          </p>
+                          <p className="mt-1 text-[10px] text-slate-400">
+                            {studentNotice.createdByEmail} · {new Date(studentNotice.createdAt).toLocaleString()}
+                            {studentNotice.expiresAt
+                              ? ` · Expires ${studentNotice.expiresAt}`
+                              : ""}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() =>
+                            void setNoticePublished(studentNotice, !studentNotice.active)
+                          }
+                          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                            published
+                              ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                              : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                          }`}
+                        >
+                          {studentNotice.active ? "Archive" : "Republish"}
+                        </button>
+                      </div>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          published
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {expired ? "Expired" : studentNotice.active ? "Published" : "Archived"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
 
         <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
